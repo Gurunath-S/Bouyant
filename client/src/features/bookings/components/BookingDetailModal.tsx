@@ -7,6 +7,9 @@ import { Button } from '../../../components/ui/Button';
 import { Link } from 'react-router-dom';
 import { formatDisplayDate, formatDisplayDateTime } from '../../../utils/date';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
+import { ContractFormModal } from './ContractFormModal';
+import { buildContractDataFromBooking } from './contractUtils';
+import { useAuthStore } from '../../../stores/authStore';
 import {
   Building2,
   Calendar,
@@ -38,7 +41,10 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
   onClose,
   onRefresh,
 }) => {
+  const { user } = useAuthStore();
+  const isAdminOrStaff = Boolean(user && ['SUPERADMIN', 'ADMIN', 'STAFF'].includes(user.role));
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showContractModal, setShowContractModal] = useState(false);
   const [activeBooking, setActiveBooking] = useState<Booking | null>(booking);
 
   useEffect(() => {
@@ -84,6 +90,12 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
         : 0)
   );
   const balanceDue = Number(currentBooking.balanceAmount ?? Math.max(0, grandTotal - paidAmount));
+  const isFullyPaid =
+    currentBooking.status !== 'CANCELLED' &&
+    currentBooking.status !== 'EXPIRED' &&
+    paidAmount > 0 &&
+    balanceDue <= 0 &&
+    (currentBooking.paymentStatus === 'PAID' || (currentBooking.paymentStatus as string) === 'PAID_FULL');
   const isEligibleForPayment =
     currentBooking.status !== 'CANCELLED' &&
     currentBooking.status !== 'EXPIRED' &&
@@ -359,7 +371,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                               </span>
                               <span className="text-[10px] text-slate-400 ml-1">INR</span>
                             </div>
-                            {isSuccess && (
+                            {isSuccess && isFullyPaid && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -447,10 +459,20 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                 Pay Remaining Amount (₹{balanceDue.toLocaleString()})
               </Button>
             )}
-            {Number(currentBooking.paidAmount || 0) > 0 &&
+            {isAdminOrStaff &&
             currentBooking.status !== 'CANCELLED' &&
-            currentBooking.status !== 'EXPIRED' &&
-            currentBooking.paymentStatus !== 'UNPAID' && (currentBooking.invoice || currentBooking.id) && (
+            currentBooking.status !== 'EXPIRED' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowContractModal(true)}
+                leftIcon={<FileText className="w-3.5 h-3.5 text-amber-600" />}
+                className="border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 font-bold"
+              >
+                Contract Form
+              </Button>
+            )}
+            {isFullyPaid && (currentBooking.invoice || currentBooking.id) && (
               <>
                 {currentBooking.invoice?.id && (
                   <Link to={`/invoices/${currentBooking.invoice.id}`} target="_blank">
@@ -500,6 +522,17 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
             onClose();
           }}
           isAdminMode={true}
+        />
+      )}
+
+      {showContractModal && isAdminOrStaff && (
+        <ContractFormModal
+          isOpen={showContractModal}
+          onClose={() => setShowContractModal(false)}
+          data={buildContractDataFromBooking(currentBooking)}
+          bookingId={currentBooking.id}
+          bookingReference={currentBooking.bookingReference}
+          defaultRecipientEmail={currentBooking.contactEmail || currentBooking.company?.email || ''}
         />
       )}
     </Modal>

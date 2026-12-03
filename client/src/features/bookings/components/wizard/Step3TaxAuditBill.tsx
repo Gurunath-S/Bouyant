@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { Company, Exhibition, Stall, User } from '../../../../types';
 import { Button } from '../../../../components/ui/Button';
 import { TermsAndConditionsModal } from '../TermsAndConditionsModal';
+import { ContractFormModal } from '../ContractFormModal';
+import { buildContractDataFromPreview } from '../contractUtils';
+import { bookingService } from '../../../../services/bookings/bookingService';
 import { formatDisplayDate } from '../../../../utils/date';
 import { getStallAreaSqMt, formatStallArea } from '../../../../utils/stallArea';
 import type { CreateBookingPayload } from '../../../../services/bookings/bookingService';
@@ -20,6 +23,10 @@ import {
   MapPin,
   CheckCircle2,
   LayoutGrid,
+  Eye,
+  Download,
+  Printer,
+  Loader2,
 } from 'lucide-react';
 
 interface Step3TaxAuditBillProps {
@@ -61,6 +68,9 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   showAdminControls = false,
 }) => {
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
+  const [isContractModalOpen, setIsContractModalOpen] = useState(false);
+  const [downloadingContract, setDownloadingContract] = useState(false);
+  const [printingContract, setPrintingContract] = useState(false);
   const [termsError, setTermsError] = useState(false);
   const [discountMode, setDiscountMode] = useState<'AMOUNT' | 'PERCENT'>('AMOUNT');
   const [discountValue, setDiscountValue] = useState<number>(0);
@@ -594,6 +604,156 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               onChangeChequeDetails={setChequeDetails}
             />
           )}
+
+          {/* Admin-Only Pre-Payment Contract Form Preview & Download Card */}
+          {isAdmin && selectedCompany && selectedStalls.length > 0 && (() => {
+            const liveContractData = buildContractDataFromPreview({
+              exhibition,
+              company: selectedCompany,
+              stalls: selectedStalls,
+              paymentType,
+              partialPercentage: effectivePartialPercent,
+              paymentMode: paymentExecutionMethod,
+              chequeDetails,
+              discountAmount: discountValue,
+              discountType: discountMode,
+              referenceNote,
+              organizerSpCode: user?.spcode || undefined,
+              organizerName: user?.name || undefined,
+            });
+            const previewPayload = {
+              exhibitionId: exhibition.id,
+              companyId: selectedCompany.id,
+              stallIds: selectedStalls.map((s) => s.id),
+              paymentType,
+              partialPercentage: effectivePartialPercent,
+              paymentMode: paymentExecutionMethod,
+              chequeDetails: paymentExecutionMethod === 'CHEQUE' ? chequeDetails : undefined,
+              discountAmount: discountValue,
+              discountType: discountMode,
+              referenceNote: referenceNote.trim() || undefined,
+            };
+
+            return (
+              <>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border-2 border-amber-300/70 dark:border-amber-700/50 shadow-sm space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-700 dark:text-amber-300">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="font-black text-[#012970] dark:text-slate-100 text-sm">
+                          Stall Registration Contract Form (Before Payment)
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Live-synced with your selected payment plan ({isPartial ? `Partial ${effectivePartialPercent}% + 1 blank line` : 'Full Payment'}) and mode ({paymentExecutionMethod === 'ONLINE_RAZORPAY' ? 'ONLINE' : paymentExecutionMethod}).
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsContractModalOpen(true)}
+                        leftIcon={<Eye className="w-3.5 h-3.5 text-[#09539b]" />}
+                      >
+                        Preview Form
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={printingContract || downloadingContract}
+                        onClick={async () => {
+                          try {
+                            setPrintingContract(true);
+                            await bookingService.printPreviewContractFormPdf(previewPayload);
+                          } finally {
+                            setPrintingContract(false);
+                          }
+                        }}
+                        leftIcon={
+                          printingContract ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                          )
+                        }
+                      >
+                        {printingContract ? 'Printing...' : 'Print'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        disabled={downloadingContract || printingContract}
+                        onClick={async () => {
+                          try {
+                            setDownloadingContract(true);
+                            await bookingService.previewContractFormPdf(
+                              previewPayload,
+                              `Contract-${selectedCompany.name || 'Preview'}.pdf`
+                            );
+                          } finally {
+                            setDownloadingContract(false);
+                          }
+                        }}
+                        leftIcon={
+                          downloadingContract ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )
+                        }
+                        className="bg-[#09539b] hover:bg-[#07427d] text-white"
+                      >
+                        {downloadingContract ? 'Generating...' : 'Download Contract'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Live Payment Details Row Snapshot */}
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <span>Contract Payment Details Preview</span>
+                      <span className={isPartial ? 'text-amber-600' : 'text-emerald-600'}>
+                        {isPartial ? '1 Filled + 1 Empty Balance Row' : '1 Filled Row (Settled)'}
+                      </span>
+                    </div>
+                    {liveContractData.paymentRows.map((row, rIdx) => (
+                      <div
+                        key={rIdx}
+                        className="grid grid-cols-2 sm:grid-cols-4 gap-2 px-2.5 py-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 font-mono text-[10.5px]"
+                      >
+                        <span className="truncate">
+                          <b className="text-slate-400 font-sans">AMT:</b> {row.isEmpty ? '_________' : row.totalAmount}
+                        </span>
+                        <span className="truncate">
+                          <b className="text-slate-400 font-sans">MODE:</b> {row.isEmpty ? '_________' : row.mode}
+                        </span>
+                        <span className="truncate">
+                          <b className="text-slate-400 font-sans">BANK:</b> {row.isEmpty ? '_________' : (row.bankBranch || '_________')}
+                        </span>
+                        <span className="truncate">
+                          <b className="text-slate-400 font-sans">DATED:</b> {row.isEmpty ? '_________' : (row.dated || '_________')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <ContractFormModal
+                  isOpen={isContractModalOpen}
+                  onClose={() => setIsContractModalOpen(false)}
+                  data={liveContractData}
+                  previewPdfPayload={previewPayload}
+                />
+              </>
+            );
+          })()}
 
         </div>
 

@@ -11,6 +11,8 @@ import { formatDisplayDate } from '../../../utils/date';
 import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
 import { AdminRegisterExhibitorModal } from '../components/AdminRegisterExhibitorModal';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
+import { ContractFormModal } from '../../bookings/components/ContractFormModal';
+import { buildContractDataFromBooking } from '../../bookings/components/contractUtils';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { TablePagination } from '../../../components/ui/TablePagination';
 import { EventSelectorDropdown } from '../../../components/ui/EventSelectorDropdown';
@@ -33,6 +35,7 @@ import {
   Layers,
   Clock,
   X,
+  FileText,
 } from 'lucide-react';
 
 export const AdminEventRegistrationPage: React.FC = () => {
@@ -106,6 +109,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
   // Modal & Share States
   const [selectedExhibitionForReg, setSelectedExhibitionForReg] = useState<Exhibition | null>(null);
   const [inspectedBooking, setInspectedBooking] = useState<Booking | null>(null);
+  const [contractBooking, setContractBooking] = useState<Booking | null>(null);
   const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
@@ -1232,10 +1236,31 @@ export const AdminEventRegistrationPage: React.FC = () => {
                               <span>Pay</span>
                             </button>
                           )}
+                        {b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && (
+                          <button
+                            type="button"
+                            title="View, Download, or Send Stall Registration Contract Form"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              setContractBooking(b);
+                              try {
+                                const full = await bookingService.getBookingById(b.id);
+                                if (full) setContractBooking((full as any).data || full);
+                              } catch {
+                                // Keep row booking
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950 dark:hover:bg-amber-900 border border-amber-200 dark:border-amber-800 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                            <span>Contract</span>
+                          </button>
+                        )}
                         {Number(b.paidAmount || 0) > 0 &&
+                          Number(b.balanceAmount ?? 0) <= 0 &&
                           b.status !== 'CANCELLED' &&
                           b.status !== 'EXPIRED' &&
-                          b.paymentStatus !== 'UNPAID' && (
+                          (b.paymentStatus === 'PAID_FULL' || b.paymentStatus === 'PAID') && (
                             <button
                               type="button"
                               title="Download Tax Invoice / Bill"
@@ -1289,6 +1314,18 @@ export const AdminEventRegistrationPage: React.FC = () => {
           fetchExhibitions();
         }}
       />
+
+      {/* Admin Contract Form Modal */}
+      {contractBooking && (
+        <ContractFormModal
+          isOpen={!!contractBooking}
+          onClose={() => setContractBooking(null)}
+          data={buildContractDataFromBooking(contractBooking)}
+          bookingId={contractBooking.id}
+          bookingReference={contractBooking.bookingReference}
+          defaultRecipientEmail={contractBooking.contactEmail || contractBooking.company?.email || ''}
+        />
+      )}
 
       {/* Complete Payment Modal for Pending Balance */}
       {payingBooking && (

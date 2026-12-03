@@ -3,9 +3,11 @@ import { useSearchParams } from 'react-router-dom';
 import { bookingService } from '../../../services/bookings/bookingService';
 import { exhibitionService } from '../../../services/exhibitions/exhibitionService';
 import { Booking, Exhibition } from '../../../types';
-import { BookmarkCheck, Eye, Search, RefreshCw, CreditCard, Download, Trash2, AlertTriangle, Loader2, RotateCcw } from 'lucide-react';
+import { BookmarkCheck, Eye, Search, RefreshCw, CreditCard, Download, Trash2, AlertTriangle, Loader2, RotateCcw, FileText } from 'lucide-react';
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
+import { ContractFormModal } from '../../bookings/components/ContractFormModal';
+import { buildContractDataFromBooking } from '../../bookings/components/contractUtils';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
 import { useAuthStore } from '../../../stores/authStore';
@@ -26,6 +28,7 @@ export const AdminBookingsPage: React.FC = () => {
   const [exhibitions, setExhibitions] = useState<Exhibition[]>([]);
   const [loading, setLoading] = useState(true);
   const [inspectedBooking, setInspectedBooking] = useState<Booking | null>(null);
+  const [contractBooking, setContractBooking] = useState<Booking | null>(null);
   const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
   const [bookingToDelete, setBookingToDelete] = useState<Booking | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -416,7 +419,32 @@ export const AdminBookingsPage: React.FC = () => {
                             );
                           })()}
 
-                          {Number(b.paidAmount || 0) > 0 &&  b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && b.paymentStatus !== 'UNPAID' && (
+                          {b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && (
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                setContractBooking(b);
+                                try {
+                                  const full = await bookingService.getBookingById(b.id);
+                                  if (full) setContractBooking((full as any).data || full);
+                                } catch {
+                                  // Keep row booking
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 rounded transition-colors"
+                              title="View, Download, or Send Stall Registration Contract Form"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                              <span>Contract</span>
+                            </button>
+                          )}
+
+                          {Number(b.paidAmount || 0) > 0 &&
+                            Number(b.balanceAmount ?? 0) <= 0 &&
+                            b.status !== 'CANCELLED' &&
+                            b.status !== 'EXPIRED' &&
+                            (b.paymentStatus === 'PAID_FULL' || b.paymentStatus === 'PAID') && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -485,6 +513,18 @@ export const AdminBookingsPage: React.FC = () => {
         onClose={() => setInspectedBooking(null)}
         onRefresh={fetchBookings}
       />
+
+      {/* Admin Contract Form Modal */}
+      {contractBooking && (
+        <ContractFormModal
+          isOpen={!!contractBooking}
+          onClose={() => setContractBooking(null)}
+          data={buildContractDataFromBooking(contractBooking)}
+          bookingId={contractBooking.id}
+          bookingReference={contractBooking.bookingReference}
+          defaultRecipientEmail={contractBooking.contactEmail || contractBooking.company?.email || ''}
+        />
+      )}
 
       {/* Complete Payment Modal for Pending Balance */}
       {payingBooking && (
