@@ -1968,8 +1968,13 @@ static async createBooking(
         stalls: { include: { stall: true } },
         exhibition: true,
         company: true,
-        payments: true,
+        payments: {
+          orderBy: { createdAt: 'asc' },
+        },
         invoices: true,
+        bookedByUser: {
+          select: { id: true, name: true, email: true, role: true, spcode: true },
+        },
       },
     });
   }
@@ -1984,8 +1989,13 @@ static async createBooking(
         stalls: { include: { stall: true } },
         exhibition: true,
         company: true,
-        payments: true,
+        payments: {
+          orderBy: { createdAt: 'asc' },
+        },
         invoices: true,
+        bookedByUser: {
+          select: { id: true, name: true, email: true, role: true, spcode: true },
+        },
       },
     });
 
@@ -2361,9 +2371,12 @@ static async createBooking(
               edition: true,
               eventCode: true,
               city: true,
+              state: true,
               venue: true,
               startDate: true,
               endDate: true,
+              bookingEndDate: true,
+              contractConfig: true,
             },
           },
           company: {
@@ -2371,6 +2384,8 @@ static async createBooking(
               id: true,
               name: true,
               companyCode: true,
+              regNo: true,
+              spcode: true,
               contactPerson: true,
               mobile: true,
               email: true,
@@ -2381,6 +2396,9 @@ static async createBooking(
               pinCode: true,
               gstNumber: true,
               panNumber: true,
+              industry: true,
+              website: true,
+              remarks: true,
             },
           },
           user: {
@@ -2416,6 +2434,10 @@ static async createBooking(
               razorpayPaymentId: true,
               razorpayOrderId: true,
               installmentType: true,
+              chequeNumber: true,
+              bankName: true,
+              chequeDate: true,
+              referenceNote: true,
               paidAt: true,
               createdAt: true,
               invoice: {
