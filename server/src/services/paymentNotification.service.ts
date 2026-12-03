@@ -64,14 +64,22 @@ static async sendPaymentEmails(emailData: {
         : '',
     } : undefined;
 
-      const invoiceNumber =
-        invoice?.invoiceNumber ||
-        `INV-${booking.bookingReference}`;
+      const isFullyPaid =
+        !isPendingCheque &&
+        !isRejectedCheque &&
+        (finalBalance ? finalBalance.lte(0) : Number(booking.balanceAmount || 0) <= 0);
 
-      // 2. Generate invoice PDF
+      const invoiceNumber =
+        isFullyPaid && invoice?.invoiceNumber
+          ? invoice.invoiceNumber
+          : isFullyPaid
+          ? `INV-${booking.bookingReference}`
+          : 'Pending Full Payment';
+
+      // 2. Generate invoice PDF ONLY when full payment is completed
       let pdfBuffer: Buffer | null = null;
 
-      if (invoice) {
+      if (invoice && isFullyPaid) {
         try {
           const pdfData =
             InvoicePdfService.buildInvoicePdfData(invoice, booking);
@@ -287,9 +295,10 @@ static async sendPaymentEmails(emailData: {
       );
     }
 
-      // Only for confirmed successful payments with an invoice (Cash, Online, or Verified Cheque!)
+      // Only send invoice notification on WhatsApp when full payment is completed
       const isPendingCheque = payment.paymentMode === 'CHEQUE' && payment.status === 'PENDING';
-      const canSendWhatsapp = !isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS' && invoice !== null;
+      const isFullBalanceSettled = finalBalance ? finalBalance.lte(0) : Number(booking.balanceAmount || 0) <= 0;
+      const canSendWhatsapp = !isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS' && invoice !== null && isFullBalanceSettled;
 
       if (canSendWhatsapp) {
         try {

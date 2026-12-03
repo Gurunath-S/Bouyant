@@ -351,7 +351,7 @@ export const ClientDashboardPage: React.FC = () => {
                                 Pay Remaining Amount ({formatCurrency(balanceDue)})
                               </Button>
                             )}
-                            {paidAmount > 0 && (
+                            {paidAmount > 0 && balanceDue <= 0 && (booking.paymentStatus === 'PAID' || (booking.paymentStatus as string) === 'PAID_FULL') && (
                               booking.invoice?.id ? (
                                 <>
                                   <Link to={`/invoices/${booking.invoice.id}`}>

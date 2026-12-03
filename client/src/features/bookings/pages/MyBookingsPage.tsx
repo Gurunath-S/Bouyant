@@ -184,7 +184,7 @@ export const MyBookingsPage: React.FC = () => {
                             Pay Remaining (₹{balanceDue.toLocaleString()})
                           </Button>
                         )}
-                        {paidAmount > 0 ? (
+                        {paidAmount > 0 && balanceDue <= 0 && (b.paymentStatus === 'PAID' || (b.paymentStatus as string) === 'PAID_FULL') ? (
                           b.invoice ? (
                             <div className="flex items-center gap-1.5">
                               <Link to={`/invoices/${b.invoice.id}`}>
@@ -221,6 +221,10 @@ export const MyBookingsPage: React.FC = () => {
                               Bill PDF
                             </Button>
                           )
+                        ) : paidAmount > 0 ? (
+                          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold italic">
+                            Invoice on Full Pay
+                          </span>
                         ) : (
                           <span className="text-[11px] text-slate-400 italic">No Payment</span>
                         )}

@@ -463,6 +463,8 @@ export class EmailService {
                         ? '<span style="color:#dc2626; font-weight:600;">Not Generated (Payment Rejected)</span>' 
                         : isPendingCheque 
                         ? 'Pending Verification' 
+                        : isPartialPayment
+                        ? '<span style="color:#d97706; font-weight:600;">Issued Upon Full Payment</span>'
                         : payload.invoiceNumber}
                     </td>
                   </tr>
@@ -513,7 +515,11 @@ export class EmailService {
               </div>
 
               <p style="padding:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:13px; color:#64748b; margin:0; text-align:center;">
-                ${payload.pdfBuffer ? '📄 Your official Tax Invoice PDF is attached to this email.' : ' You can download your official Tax Invoice PDF directly from your user dashboard.'}
+                ${payload.pdfBuffer
+                  ? '📄 Your official Tax Invoice PDF is attached to this email.'
+                  : isPartialPayment || isPendingCheque || isRejectedCheque
+                  ? 'ℹ️ Your official Tax Invoice PDF will be generated and emailed once full payment is completed.'
+                  : 'You can download your official Tax Invoice PDF directly from your user dashboard.'}
               </p>
             </div>
 
@@ -655,7 +661,7 @@ export class EmailService {
                   </tr>
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Invoice Number</td>
-                    <td align="right" style="color:#0f172a; font-weight:700; font-family:monospace; vertical-align:top;">${payload.invoiceNumber}</td>
+                    <td align="right" style="color:#0f172a; font-weight:700; font-family:monospace; vertical-align:top;">${isPartialPayment ? '<span style="color:#d97706;">Issued Upon Full Payment</span>' : payload.invoiceNumber}</td>
                   </tr>
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Allocated Stall(s)</td>

@@ -407,13 +407,10 @@ public static async createInvoice(
             referenceNote: input.referenceNote || null,
           },
         });
-        //  Generate invoice for the cash payment
-          const invoice = await this.createInvoice(
-            tx,
-            booking,
-            payment,
-            paidAmount
-          );
+        // Generate invoice ONLY when full payment is completed
+        const invoice = isFullyPaid
+          ? await this.createInvoice(tx, booking, payment, grandTotal)
+          : null;
 
 
         // Step D: Update booking based on the actual balance

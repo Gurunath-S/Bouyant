@@ -84,24 +84,26 @@ export class InvoicesService {
         if (payment.invoice) {
           invoice = payment.invoice;
         } else if (payment.status === 'SUCCESS' && payment.booking) {
-          // Auto-generate official tax invoice for this specific completed payment
-          const invoiceNum = `INV-${Date.now().toString().slice(-6)}`;
-          const paymentAmount = payment.amount;
-          const isFullPayment = Number(paymentAmount) === Number(payment.booking.grandTotal);
-          const totalAmount = isFullPayment
-            ? payment.booking.totalAmount
-            : Math.round(Number(paymentAmount) / 1.18);
-          const taxAmount = Number(paymentAmount) - Number(totalAmount);
+          const isBookingFullyPaid =
+            payment.booking.paymentStatus === 'PAID_FULL' &&
+            Number(payment.booking.balanceAmount || 0) <= 0;
+          if (!isBookingFullyPaid) {
+            throw ApiError.badRequest(
+              'Official Tax Invoice is only generated after full payment is completed.'
+            );
+          }
 
+          // Auto-generate official tax invoice for fully settled booking
+          const invoiceNum = `INV-${Date.now().toString().slice(-6)}`;
           invoice = await prisma.invoice.create({
             data: {
               invoiceNumber: invoiceNum,
               bookingId: payment.booking.id,
               companyId: payment.booking.companyId,
               paymentId: payment.id,
-              totalAmount,
-              taxAmount,
-              grandTotal: paymentAmount,
+              totalAmount: payment.booking.totalAmount,
+              taxAmount: payment.booking.taxAmount,
+              grandTotal: payment.booking.grandTotal,
               status: 'PAID',
             },
             include: {
@@ -167,7 +169,16 @@ export class InvoicesService {
             },
           });
         } else {
-          // Auto-generate invoice for this booking so user/admin can always download it!
+          const isBookingFullyPaid =
+            booking.paymentStatus === 'PAID_FULL' &&
+            Number(booking.balanceAmount || 0) <= 0;
+          if (!isBookingFullyPaid) {
+            throw ApiError.badRequest(
+              'Official Tax Invoice is only generated after full payment is completed.'
+            );
+          }
+
+          // Auto-generate invoice for fully settled booking
           const invoiceNum = `INV-${Date.now().toString().slice(-6)}`;
           invoice = await prisma.invoice.create({
             data: {

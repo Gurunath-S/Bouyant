@@ -120,8 +120,10 @@ export const PaymentSuccessPage: React.FC = () => {
     badgeStyle = 'bg-blue-600 text-white border-blue-600';
   }
 
-  const invoiceNumber = isPendingCheque 
-    ? 'Awaiting Verification' 
+  const invoiceNumber = isPendingCheque
+    ? 'Awaiting Verification'
+    : !isFullyPaid
+    ? 'Issued Upon Full Payment'
     : (booking?.invoices?.[0]?.invoiceNumber || `INV-${booking?.bookingReference || '2026'}`);
 
   const bookingDate = booking?.createdAt 
@@ -529,7 +531,11 @@ export const PaymentSuccessPage: React.FC = () => {
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-emerald-500 mt-0.5 shrink-0" />
-                    <span>Download tax invoice PDF from Exhibitor Portal.</span>
+                    <span>
+                      {isFullyPaid
+                        ? 'Download tax invoice PDF from Exhibitor Portal.'
+                        : 'Official tax invoice PDF will be sent once full payment is completed.'}
+                    </span>
                   </li>
                 </>
               )}

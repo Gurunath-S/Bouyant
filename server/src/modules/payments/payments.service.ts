@@ -665,7 +665,10 @@ export class PaymentsService {
         }
       }
     
-      const invoice = await BookingsService.createInvoice(tx,booking,currentPayment,paymentAmount);
+      // Generate Official Tax Invoice ONLY when full payment is completed
+      const invoice = bookingIsFullyPaid
+        ? await BookingsService.createInvoice(tx, booking, currentPayment, grandTotal)
+        : null;
       try {
         await updateBookingPaymentReminder(
           tx,
@@ -1536,13 +1539,15 @@ static async createBalancePaymentOrder(
               },
             });
         
-        // 12. Create invoice for this payment
-          const invoice = await BookingsService.createInvoice(
-            tx,
-            booking,
-            payment,
-            new Prisma.Decimal(amount)
-          );
+        // 12. Create Official Tax Invoice ONLY when full payment is completed
+          const invoice = isFullyPaid
+            ? await BookingsService.createInvoice(
+                tx,
+                updatedBooking,
+                payment,
+                new Prisma.Decimal(updatedBooking.grandTotal.toString())
+              )
+            : null;
 
         // 13. Schedule or cancel payment reminders
         await updateBookingPaymentReminder(
@@ -1824,13 +1829,15 @@ static async createBalancePaymentOrder(
           },
         });
 
-        // 3. Generate Official Tax Invoice for this verified payment amount
-        const invoice = await BookingsService.createInvoice(
-          tx,
-          confirmedBooking,
-          successPayment,
-          new Prisma.Decimal(payment.amount)
-        );
+        // 3. Generate Official Tax Invoice ONLY when full payment is completed
+        const invoice = isFullyPaid
+          ? await BookingsService.createInvoice(
+              tx,
+              confirmedBooking,
+              successPayment,
+              new Prisma.Decimal(confirmedBooking.grandTotal.toString())
+            )
+          : null;
 
          if (isFullyPaid) {
           //  Balance is 0: Cancel all active PENDING reminders for this booking
