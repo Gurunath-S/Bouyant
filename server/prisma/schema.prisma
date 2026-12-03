@@ -172,6 +172,7 @@ model Exhibition {
   status          ExhibitionStatus @default(DRAFT)
   bannerUrl       String?
   images          String[]         @default([])
+  contractConfig  Json?
   totalStalls     Int              @default(0)
   edition         String?          @default("10")
   eventCode       String?          @default("GG")

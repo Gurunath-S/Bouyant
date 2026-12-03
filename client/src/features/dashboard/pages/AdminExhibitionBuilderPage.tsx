@@ -8,6 +8,8 @@ import { Input } from '../../../components/ui/Input';
 import { DateInput } from '../../../components/ui/DateInput';
 import { SearchableCombobox } from '../../../components/ui/SearchableCombobox';
 import { MultiImagePicker } from '../../../components/ui/MultiImagePicker';
+import { ContractBrandingSection } from '../components/ContractBrandingSection';
+import { ExhibitionContractConfig } from '../../../types';
 import { InteractivePinMap } from '../../../components/ui/InteractivePinMap';
 import { Button } from '../../../components/ui/Button';
 import { BackButton } from '../../../components/ui/BackButton';
@@ -121,6 +123,11 @@ const getInitialBasicInfo = () => ({
   state: '',
   bannerUrl: '',
   images: [] as string[],
+  contractConfig: {
+    logos: { leftUrl: '', rightUrl: '', position: 'right', leftFit: 'contain', rightFit: 'contain' },
+    website: 'www.buoyantevents.com',
+    hallText: '',
+  } as ExhibitionContractConfig,
   notificationEmails: '',
   latitude: undefined as number | undefined,
   longitude: undefined as number | undefined,
@@ -568,6 +575,11 @@ export const AdminExhibitionBuilderPage: React.FC = () => {
           state: data.state || '',
           bannerUrl: data.bannerUrl || '',
           images: data.images && data.images.length > 0 ? data.images : (data.bannerUrl ? [data.bannerUrl] : []),
+          contractConfig: (data as any).contractConfig || {
+            logos: { leftUrl: '', rightUrl: '', position: 'right', leftFit: 'contain', rightFit: 'contain' },
+            website: 'www.buoyantevents.com',
+            hallText: '',
+          },
           notificationEmails: (data as any).notificationEmails || '',
           latitude: data.latitude ? Number(data.latitude) : undefined,
           longitude: data.longitude ? Number(data.longitude) : undefined,
@@ -930,6 +942,7 @@ export const AdminExhibitionBuilderPage: React.FC = () => {
           bookingEndDate: computedBookingEndDate,
           bannerUrl: cleanBannerUrl,
           images: cleanImages,
+          contractConfig: basicInfo.contractConfig,
           notificationEmails: basicInfo.notificationEmails || null,
           status: basicInfo.status,
           totalStalls: stalls.length,
@@ -979,6 +992,7 @@ export const AdminExhibitionBuilderPage: React.FC = () => {
           bookingEndDate: computedBookingEndDate,
           bannerUrl: cleanBannerUrl,
           images: cleanImages,
+          contractConfig: basicInfo.contractConfig,
           notificationEmails: basicInfo.notificationEmails || null,
           status: basicInfo.status,
           totalStalls: stalls.length,
@@ -2325,6 +2339,26 @@ export const AdminExhibitionBuilderPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Card 5: Contract Form Branding & Header Logos */}
+          <ContractBrandingSection
+            contractConfig={basicInfo.contractConfig || {}}
+            onChange={(nextCfg) => {
+              if (isViewMode) return;
+              setBasicInfo((prev) => ({ ...prev, contractConfig: nextCfg }));
+            }}
+            previewInfo={{
+              title: basicInfo.title,
+              venue: basicInfo.venue,
+              city: basicInfo.city,
+              state: basicInfo.state,
+              startDate: basicInfo.startDate,
+              endDate: basicInfo.endDate,
+              startTime: basicInfo.startTime,
+              endTime: basicInfo.endTime,
+            }}
+            disabled={isViewMode}
+          />
+
           {/* Step 1 Footer Action */}
           <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center justify-between shadow-xs">
             <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
@@ -2427,6 +2461,7 @@ export const AdminExhibitionBuilderPage: React.FC = () => {
                     category: basicInfo.category,
                     bannerUrl: cleanBanner,
                     images: cleanImagesList,
+                    contractConfig: basicInfo.contractConfig,
                     totalStalls: savedStalls.length,
                   });
                   await floorPlanService.syncFloorPlan(floorPlanId, {

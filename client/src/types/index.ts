@@ -78,6 +78,26 @@ export interface Company {
   };
 }
 
+export interface ExhibitionContractConfig {
+  logos?: {
+    leftUrl?: string;
+    rightUrl?: string;
+    position?: 'right' | 'left';
+    leftFit?: 'contain' | 'cover';
+    rightFit?: 'contain' | 'cover';
+  };
+  website?: string;
+  hallText?: string;
+  bankDetails?: {
+    companyName?: string;
+    bankName?: string;
+    branch?: string;
+    accountNo?: string;
+    ifsc?: string;
+  };
+  officeAddress?: string;
+}
+
 export interface Exhibition {
   id: string;
   title: string;
@@ -102,6 +122,7 @@ export interface Exhibition {
   category?: string;
   bannerUrl?: string;
   images?: string[];
+  contractConfig?: ExhibitionContractConfig | null;
   totalStalls: number;
   bookedStallsCount?: number;
   availableStallsCount?: number;
@@ -163,6 +184,8 @@ export interface Booking {
   status: BookingStatus;
   totalAmount: number | string;
   taxAmount: number | string;
+  discountAmount?: number | string;
+  discountType?: string | null;
   grandTotal: number | string;
   paidAmount?: number | string;
   balanceAmount?: number | string;
@@ -210,6 +233,8 @@ export interface Payment {
   installmentType?: string;
   chequeNumber?: string;
   bankName?: string;
+  chequeDate?: string;
+  referenceNote?: string;
   failureReason?: string;
   paidAt?: string;
   createdAt: string;

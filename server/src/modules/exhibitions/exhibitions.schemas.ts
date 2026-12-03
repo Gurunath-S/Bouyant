@@ -20,6 +20,7 @@ export const ExhibitionBaseSchema = z
     bookingEndDate: z.string().optional().nullable().or(z.literal('')),
     bannerUrl: z.string().optional().or(z.literal('')),
     images: z.array(z.string()).optional().default([]),
+    contractConfig: z.any().optional().nullable(),
     notificationEmails: z.string().optional().nullable().or(z.literal('')),
     totalStalls: z.number().optional(),
     status: z
