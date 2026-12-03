@@ -5,7 +5,7 @@ import { TermsAndConditionsModal } from '../TermsAndConditionsModal';
 import { ContractFormModal } from '../ContractFormModal';
 import { buildContractDataFromPreview } from '../contractUtils';
 import { bookingService } from '../../../../services/bookings/bookingService';
-import { formatDisplayDate } from '../../../../utils/date';
+import { formatDisplayDate, getPaymentDueDateBounds, toLocalDateString } from '../../../../utils/date';
 import { getStallAreaSqMt, formatStallArea } from '../../../../utils/stallArea';
 import type { CreateBookingPayload } from '../../../../services/bookings/bookingService';
 import {AdminPaymentModeSelector} from './AdminPaymentModeSelector';
@@ -85,8 +85,24 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   const [referenceNote, setReferenceNote] = useState('');
   const [nextPaymentDate, setNextPaymentDate] = useState<Date | null>(null);
   const [dateError, setDateError] = useState(false);
-  const today = new Date();
-  const minDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  const dueDateBounds = React.useMemo(
+    () => getPaymentDueDateBounds(exhibition),
+    [exhibition]
+  );
+  const { minDate, maxDate, deadlineDate, deadlineLabel } = dueDateBounds;
+
+  const nextPaymentDateStr = nextPaymentDate ? toLocalDateString(nextPaymentDate) : '';
+  const dueDateValidationError = React.useMemo(() => {
+    if (!nextPaymentDateStr) return null;
+    if (nextPaymentDateStr < minDate) {
+      return 'Next payment due date cannot be in the past.';
+    }
+    if (maxDate && nextPaymentDateStr > maxDate) {
+      return `Next payment due date must be on or before ${formatDisplayDate(deadlineDate || maxDate)}.`;
+    }
+    return null;
+  }, [nextPaymentDateStr, minDate, maxDate, deadlineDate]);
 
   const basePrice = selectedStalls.reduce((sum, s) => sum + Number(s.price), 0);
   const isPartial = paymentType === 'PARTIAL';
@@ -125,12 +141,6 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   const unpaidBase = isPartial ? Math.max(0, basePrice - billBaseAmount) : 0;
   const unpaidGst = Math.round(unpaidBase * 0.18);
   const remainingBalance = unpaidBase + unpaidGst;
-
-  const fallbackStartDate = React.useMemo(() => new Date(Date.now() + 30 * 86400000), []);
-  const eventStartDate = exhibition ? new Date(exhibition.startDate) : fallbackStartDate;
-  const deadlineDate = new Date(eventStartDate.getTime() - 15 * 24 * 60 * 60 * 1000);
-  const formattedDeadline = formatDisplayDate(deadlineDate);
-  const maxDate = `${deadlineDate.getFullYear()}-${String(deadlineDate.getMonth() + 1).padStart(2, '0')}-${String(deadlineDate.getDate()).padStart(2, '0')}`;
 
   const handlePaymentPayload = () => {
     const apiPaymentType: CreateBookingPayload['paymentType'] = isPartial ? 'Partial' : 'FullPayment';
@@ -206,7 +216,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   };
 
   const handlePayClick = () => {
-    if (isPartial && !nextPaymentDate) {
+    if (isPartial && (!nextPaymentDate || dueDateValidationError)) {
       setDateError(true);
       return;
     }
@@ -499,6 +509,9 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               </label>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 We’ll email you an automated reminder 1 day prior to this date.
+                {maxDate
+                  ? ` (Allowed up to ${formatDisplayDate(deadlineDate || maxDate)})`
+                  : ' (Select any date from today onwards)'}
               </p>
             </div>
             <input
@@ -506,11 +519,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               type="date"
               min={minDate}
               max={maxDate}
-              value={
-                nextPaymentDate
-                  ? `${nextPaymentDate.getFullYear()}-${String(nextPaymentDate.getMonth() + 1).padStart(2, '0')}-${String(nextPaymentDate.getDate()).padStart(2, '0')}`
-                  : ''
-              }
+              value={nextPaymentDateStr}
               onChange={(e) => {
                 const value = e.target.value;
                 setNextPaymentDate(value ? new Date(`${value}T00:00:00`) : null);
@@ -518,14 +527,23 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               }}
               required
               className={`px-3 py-2 text-xs font-semibold rounded-lg border ${
-                dateError ? 'border-red-500 ring-2 ring-red-400' : 'border-slate-300 dark:border-slate-600'
+                (dateError && !nextPaymentDate) || dueDateValidationError
+                  ? 'border-red-500 ring-2 ring-red-400'
+                  : 'border-slate-300 dark:border-slate-600'
               } bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#9cc542] shrink-0`}
             />
           </div>
-          {dateError && !nextPaymentDate && (
+          {dueDateValidationError ? (
             <p className="text-[11px] font-bold text-red-600 dark:text-red-400">
-              Please select a payment due date for the remaining balance before proceeding.
+              {dueDateValidationError}
             </p>
+          ) : (
+            dateError &&
+            !nextPaymentDate && (
+              <p className="text-[11px] font-bold text-red-600 dark:text-red-400">
+                Please select a payment due date for the remaining balance before proceeding.
+              </p>
+            )
           )}
               {user && user?.role!=='CLIENT'&&(
                 <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-3 rounded-xl border border-amber-200 dark:border-amber-800">
@@ -902,7 +920,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] md:text-xs lg:text-[10px] xl:text-[11px] text-amber-600 dark:text-amber-300 font-medium italic pt-0.5">
-                    Due 15 days before event ({formattedDeadline})
+                    {deadlineLabel}
                   </p>
                 </>
               )}
@@ -950,7 +968,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 size="lg"
                 disabled={
                   payableToday <= 0 ||
-                  (isPartial && nextPaymentDate === null) ||
+                  (isPartial && (nextPaymentDate === null || Boolean(dueDateValidationError))) ||
                   (isAdmin &&
                     paymentExecutionMethod === 'CHEQUE' &&
                     (!chequeDetails.chequeNumber.trim() ||
@@ -966,6 +984,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                   ? 'No Payment Required'
                   : isPartial && nextPaymentDate === null
                     ? 'Select Due Date to Pay'
+                    : isPartial && dueDateValidationError
+                      ? 'Fix Due Date to Pay'
                     : isAdmin &&
                         paymentExecutionMethod === 'CHEQUE' &&
                         (!chequeDetails.chequeNumber.trim() ||
