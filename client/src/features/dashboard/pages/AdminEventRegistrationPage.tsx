@@ -8,10 +8,15 @@ import { Button } from '../../../components/ui/Button';
 import { BackButton } from '../../../components/ui/BackButton';
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { formatDisplayDate } from '../../../utils/date';
-import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  getLatestBookingReceiptTarget,
+} from '../../../utils/downloadInvoicePdf';
 import { AdminRegisterExhibitorModal } from '../components/AdminRegisterExhibitorModal';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
 import { ContractFormModal } from '../../bookings/components/ContractFormModal';
+import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
 import { buildContractDataFromBooking } from '../../bookings/components/contractUtils';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { TablePagination } from '../../../components/ui/TablePagination';
@@ -110,6 +115,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
   const [selectedExhibitionForReg, setSelectedExhibitionForReg] = useState<Exhibition | null>(null);
   const [inspectedBooking, setInspectedBooking] = useState<Booking | null>(null);
   const [contractBooking, setContractBooking] = useState<Booking | null>(null);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
   const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
@@ -1257,21 +1263,60 @@ export const AdminEventRegistrationPage: React.FC = () => {
                           </button>
                         )}
                         {Number(b.paidAmount || 0) > 0 &&
+                          b.status !== 'CANCELLED' &&
+                          b.status !== 'EXPIRED' && (() => {
+                            const receiptTarget = getLatestBookingReceiptTarget(b);
+                            if (!receiptTarget) return null;
+                            const sp = (b.payments || []).filter((p: any) => p.status === 'SUCCESS');
+                            const latestP = sp[sp.length - 1];
+                            return (
+                              <>
+                                <button
+                                  type="button"
+                                  title="View latest Payment Bill / Receipt PDF"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setViewingReceipt(receiptTarget);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                                  <span>View Bill</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Download Payment Bill / Receipt PDF"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    downloadReceiptPdf(
+                                      latestP || receiptTarget.id,
+                                      `Receipt-${receiptTarget.label || b.bookingReference}.pdf`
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
+                                  <span>Bill</span>
+                                </button>
+                              </>
+                            );
+                          })()}
+                        {Number(b.paidAmount || 0) > 0 &&
                           Number(b.balanceAmount ?? 0) <= 0 &&
                           b.status !== 'CANCELLED' &&
                           b.status !== 'EXPIRED' &&
                           (b.paymentStatus === 'PAID_FULL' || b.paymentStatus === 'PAID') && (
                             <button
                               type="button"
-                              title="Download Tax Invoice / Bill"
+                              title="Download Official Tax Invoice PDF"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 downloadInvoicePdf(b);
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                             >
-                              <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
-                              <span>Bill</span>
+                              <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                              <span>Invoice</span>
                             </button>
                         )}
                           </div>
@@ -1326,6 +1371,14 @@ export const AdminEventRegistrationPage: React.FC = () => {
           defaultRecipientEmail={contractBooking.contactEmail || contractBooking.company?.email || ''}
         />
       )}
+
+      <InvoicePdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        invoiceNumber={viewingReceipt?.label}
+        documentType="RECEIPT"
+      />
 
       {/* Complete Payment Modal for Pending Balance */}
       {payingBooking && (

@@ -8,6 +8,12 @@ import { Button } from '../../../components/ui/Button';
 import { getDashboardUrl } from '../../../utils/navigation';
 import { normalizeCountryName } from '../../../data/indianStatesCities';
 import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  getLatestBookingReceiptTarget,
+} from '../../../utils/downloadInvoicePdf';
+import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+import {
   Check,
   CheckCircle2,
   X,
@@ -26,6 +32,8 @@ import {
   FileText,
   Clock,
   Landmark,
+  Eye,
+  Download,
 } from 'lucide-react';
 
 export const PaymentSuccessPage: React.FC = () => {
@@ -36,6 +44,7 @@ export const PaymentSuccessPage: React.FC = () => {
   const bookingId = searchParams.get('bookingId');
   const [booking, setBooking] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
 
   useEffect(() => {
     useFloorPlanStore.getState().clearStallSelection();
@@ -449,7 +458,62 @@ export const PaymentSuccessPage: React.FC = () => {
                 </div>
               )}
 
-              {/* NAVIGATION BUTTONS */}
+              {/* NAVIGATION & DOCUMENT BUTTONS */}
+              {isAuthenticated && !isPendingCheque && (() => {
+                const receiptTarget = getLatestBookingReceiptTarget(booking);
+                if (!receiptTarget && !isFullyPaid) return null;
+                return (
+                  <div className="pt-2 flex flex-wrap gap-2 w-full">
+                    {receiptTarget && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          leftIcon={<Eye className="w-3.5 h-3.5 text-purple-600" />}
+                          className="flex-1 min-w-[120px] justify-center font-bold text-xs"
+                          onClick={() => setViewingReceipt(receiptTarget)}
+                        >
+                          View Bill
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          leftIcon={<Download className="w-3.5 h-3.5 text-blue-600" />}
+                          className="flex-1 min-w-[120px] justify-center font-bold text-xs"
+                          onClick={() =>
+                            downloadReceiptPdf(
+                              latestPayment || receiptTarget.id,
+                              `Receipt-${receiptTarget.label || booking?.bookingReference}.pdf`
+                            )
+                          }
+                        >
+                          Bill PDF
+                        </Button>
+                      </>
+                    )}
+                    {isFullyPaid && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Download className="w-3.5 h-3.5 text-emerald-600" />}
+                        className="flex-1 min-w-[120px] justify-center font-bold text-xs"
+                        onClick={() =>
+                          downloadInvoicePdf(
+                            booking?.invoices?.[0]?.id || booking?.id,
+                            booking?.bookingReference
+                          )
+                        }
+                      >
+                        Tax Invoice PDF
+                      </Button>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="pt-2 pb-1 flex flex-col sm:flex-row gap-2.5 w-full">
                 {isAuthenticated ? (
                   <Button
@@ -567,6 +631,13 @@ export const PaymentSuccessPage: React.FC = () => {
         </div>
 
       </div>
+      <InvoicePdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        invoiceNumber={viewingReceipt?.label}
+        documentType="RECEIPT"
+      />
     </div>
   );
 };

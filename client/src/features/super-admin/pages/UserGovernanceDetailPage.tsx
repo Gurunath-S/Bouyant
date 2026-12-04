@@ -9,7 +9,12 @@ import { Input } from '../../../components/ui/Input';
 import { PaymentStatusBadge } from '../../../components/ui/Badge';
 import { showConfirm } from '../../../stores/dialogStore';
 import { formatDisplayDate } from '../../../utils/date';
-import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  getPaymentReceiptTarget,
+} from '../../../utils/downloadInvoicePdf';
+import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
 import {
   ShieldCheck,
   UserCheck,
@@ -153,6 +158,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
   const canModifyThisUser = isSuperAdmin || user?.role !== 'SUPERADMIN';
   const allowedEditRoles = isSuperAdmin ? (['SUPERADMIN', 'ADMIN', 'STAFF'] as const) : (['ADMIN', 'STAFF'] as const);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
   const [deletingUser, setDeletingUser] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -1322,17 +1328,37 @@ export const UserGovernanceDetailPage: React.FC = () => {
                             <span className="font-mono font-black text-sm text-emerald-600 dark:text-emerald-400 block">
                               ₹{amt.toLocaleString('en-IN')}
                             </span>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                const targetId = p.invoice?.id || p.id;
-                                downloadInvoicePdf(targetId, p.paymentReference || p.bookingReference);
-                              }}
-                              className="text-[10px] py-0.5 px-2 font-bold"
-                            >
-                              PDF Bill
-                            </Button>
+                            <div className="flex items-center justify-end gap-1">
+                              {p.status === 'SUCCESS' && getPaymentReceiptTarget(p) && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setViewingReceipt(getPaymentReceiptTarget(p))}
+                                  className="text-[10px] py-0.5 px-2 font-bold text-purple-700"
+                                >
+                                  View Bill
+                                </Button>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  const receiptTarget = getPaymentReceiptTarget(p);
+                                  if (p.status === 'SUCCESS' && receiptTarget) {
+                                    downloadReceiptPdf(
+                                      p,
+                                      `Receipt-${receiptTarget.label || p.paymentReference || p.bookingReference}.pdf`
+                                    );
+                                  } else {
+                                    const targetId = p.invoice?.id || p.id;
+                                    downloadInvoicePdf(targetId, p.paymentReference || p.bookingReference);
+                                  }
+                                }}
+                                className="text-[10px] py-0.5 px-2 font-bold"
+                              >
+                                PDF Bill
+                              </Button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -1882,17 +1908,37 @@ export const UserGovernanceDetailPage: React.FC = () => {
                           {formatDisplayDate(p.paidAt || p.createdAt)}
                         </td>
                         <td className="px-3.5 py-3.5 text-center">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              const targetId = p.invoice?.id || p.id;
-                              downloadInvoicePdf(targetId, p.paymentReference || p.bookingReference);
-                            }}
-                            className="text-xs py-1 px-2.5 font-bold"
-                          >
-                            PDF Bill
-                          </Button>
+                          <div className="inline-flex items-center gap-1.5 justify-center">
+                            {p.status === 'SUCCESS' && getPaymentReceiptTarget(p) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setViewingReceipt(getPaymentReceiptTarget(p))}
+                                className="text-xs py-1 px-2.5 font-bold text-purple-700"
+                              >
+                                View Bill
+                              </Button>
+                            )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                const receiptTarget = getPaymentReceiptTarget(p);
+                                if (p.status === 'SUCCESS' && receiptTarget) {
+                                  downloadReceiptPdf(
+                                    p,
+                                    `Receipt-${receiptTarget.label || p.paymentReference || p.bookingReference}.pdf`
+                                  );
+                                } else {
+                                  const targetId = p.invoice?.id || p.id;
+                                  downloadInvoicePdf(targetId, p.paymentReference || p.bookingReference);
+                                }
+                              }}
+                              className="text-xs py-1 px-2.5 font-bold"
+                            >
+                              PDF Bill
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2800,6 +2846,14 @@ export const UserGovernanceDetailPage: React.FC = () => {
           onRefresh={fetchUserData}
         />
       )}
+
+      <InvoicePdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        invoiceNumber={viewingReceipt?.label}
+        documentType="RECEIPT"
+      />
     </div>
   );
 };

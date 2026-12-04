@@ -5,7 +5,7 @@ import { apiClient } from '../../../services/api/apiClient';
 import { CreditCard, Search, Filter, RefreshCw, DollarSign, Download, Eye, FileText, Receipt, Loader2, Trash2, AlertTriangle, RotateCcw,CheckCircle2, XCircle } from 'lucide-react';
 import { PaymentStatusBadge } from '../../../components/ui/Badge';
 import { formatDisplayDate, formatDisplayDateTime } from '../../../utils/date';
-import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import { downloadInvoicePdf, downloadReceiptPdf, getPaymentReceiptTarget } from '../../../utils/downloadInvoicePdf';
 import { getStallAreaSqMt } from '../../../utils/stallArea';
 import { TablePagination } from '../../../components/ui/TablePagination';
 import { Button } from '../../../components/ui/Button';
@@ -244,7 +244,12 @@ export const AdminPaymentsPage: React.FC = () => {
     const company = item.company || booking?.company;
     const exhibition = booking?.exhibition;
     const stalls = booking?.stalls || [];
-    const invoiceNumber = item.invoiceNumber || (booking?.invoices && booking.invoices[0]?.invoiceNumber) || `BILL-${item.bookingReference || item.paymentReference || 'RECORD'}`;
+    const receiptTarget = isPayment ? getPaymentReceiptTarget(item) : null;
+    const invoiceNumber =
+      (isPayment && receiptTarget?.label) ||
+      item.invoiceNumber ||
+      (booking?.invoices && booking.invoices[0]?.invoiceNumber) ||
+      `BILL-${item.bookingReference || item.paymentReference || 'RECORD'}`;
     const issueDate = item.issueDate || item.paidAt || item.createdAt;
 
     const grandTotal = Number(item.grandTotal || item.amount || booking?.grandTotal || 0);
@@ -258,6 +263,7 @@ export const AdminPaymentsPage: React.FC = () => {
 
     return {
       isPayment,
+      documentType: (isPayment ? 'RECEIPT' : 'INVOICE') as 'RECEIPT' | 'INVOICE',
       invoiceNumber,
       issueDate,
       company,
@@ -270,15 +276,15 @@ export const AdminPaymentsPage: React.FC = () => {
       taxableAmount,
       cgstAmount,
       sgstAmount,
-      idForDownload:
-        item.invoice?.id ||
-        (item.paymentReference && item.id ? item.id : null) ||
-        item.invoices?.[0]?.id ||
-        booking?.invoices?.[0]?.id ||
-        item.id ||
-        booking?.id ||
-        item.invoiceId ||
-        item.bookingId,
+      idForDownload: isPayment
+        ? receiptTarget?.id || item.id
+        : item.invoice?.id ||
+          item.invoices?.[0]?.id ||
+          booking?.invoices?.[0]?.id ||
+          item.id ||
+          booking?.id ||
+          item.invoiceId ||
+          item.bookingId,
     };
   };
 
@@ -484,7 +490,8 @@ export const AdminPaymentsPage: React.FC = () => {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
                       {payments.map((p, idx) => {
                         const isPartial = p.installmentType && p.installmentType !== 'FULL';
-                        const idToUse = p.invoice?.id || p.id;
+                        const receiptTarget = getPaymentReceiptTarget(p);
+                        const idToUse = receiptTarget?.id || p.id;
                         return (
                           <tr
                             key={p.id}
@@ -577,10 +584,10 @@ export const AdminPaymentsPage: React.FC = () => {
                                   type="button"
                                   onClick={() => setSelectedBillOrInvoice(p)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded transition-colors"
-                                  title="View complete bill and tax invoice breakdown"
+                                  title="View payment bill / receipt PDF"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
-                                  <span>View</span>
+                                  <span>View Bill</span>
                                 </button>
 
                                 <button
@@ -589,20 +596,23 @@ export const AdminPaymentsPage: React.FC = () => {
                                   onClick={async () => {
                                     setDownloadingId(idToUse);
                                     try {
-                                      await downloadInvoicePdf(idToUse, `Invoice-${p.paymentReference || p.id}.pdf`);
+                                      await downloadReceiptPdf(
+                                        p,
+                                        `Receipt-${receiptTarget?.label || p.paymentReference || p.id}.pdf`
+                                      );
                                     } finally {
                                       setDownloadingId(null);
                                     }
                                   }}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                  title="Download official PDF bill (.pdf format)"
+                                  title="Download payment bill / receipt PDF (.pdf format)"
                                 >
                                   {downloadingId === idToUse ? (
                                     <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 dark:text-blue-400" />
                                   ) : (
                                     <Download className="w-3.5 h-3.5" />
                                   )}
-                                  <span>{downloadingId === idToUse ? 'Generating...' : 'PDF'}</span>
+                                  <span>{downloadingId === idToUse ? 'Generating...' : 'Bill PDF'}</span>
                                 </button>
                                   </>
                                 )}
@@ -886,6 +896,7 @@ export const AdminPaymentsPage: React.FC = () => {
         onClose={() => setSelectedBillOrInvoice(null)}
         targetIdOrReference={modalData?.idForDownload || null}
         invoiceNumber={modalData?.invoiceNumber}
+        documentType={modalData?.documentType || 'INVOICE'}
       />
 
       {/* Delete Payment Confirmation Modal (Super Admin) */}
