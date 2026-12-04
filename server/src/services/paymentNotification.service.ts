@@ -3,6 +3,7 @@ import { EmailService } from './email.service.js';
 import { InvoicePdfService } from './InvoicePdfService.js';
 import { WhatsappService } from './whatsapp.service.js'; 
 import { Prisma } from '@prisma/client';
+import { ReceiptPdfService } from './ReceiptPdfService.service.js';
 
 export class PaymentNotificationService {
 
@@ -10,6 +11,7 @@ static async sendPaymentEmails(emailData: {
   booking: any;
   payment: any;
   invoice: any | null;
+  receipt: any|  null;
   paymentAmount: Prisma.Decimal;
   finalBalance: Prisma.Decimal;
   newPaidAmount?: Prisma.Decimal;
@@ -21,6 +23,7 @@ static async sendPaymentEmails(emailData: {
     booking,
     payment,
     invoice,
+    receipt,
     paymentAmount,
     finalBalance,
     newPaidAmount,
@@ -78,6 +81,7 @@ static async sendPaymentEmails(emailData: {
 
       // 2. Generate invoice PDF ONLY when full payment is completed
       let pdfBuffer: Buffer | null = null;
+      let receiptBuffer:Buffer|null=null;
 
       if (invoice && isFullyPaid) {
         try {
@@ -89,6 +93,20 @@ static async sendPaymentEmails(emailData: {
         } catch (err: any) {
           console.error(
             'Invoice PDF generation failed:',
+            err?.message || err
+          );
+        }
+      }
+
+      if(receipt){
+         try {
+          const pdfData =ReceiptPdfService.buildReceiptPdfData(receipt,receipt.booking,receipt.payment);
+
+          receiptBuffer =
+            await ReceiptPdfService.generateReceiptPdf(pdfData);
+        } catch (err: any) {
+          console.error(
+            'Receipt PDF generation failed:',
             err?.message || err
           );
         }
@@ -167,6 +185,8 @@ static async sendPaymentEmails(emailData: {
             paymentReference: payment.paymentReference,
             userName: displayUsername,
             pdfBuffer,
+            receiptNumber:receipt.receiptNumber,
+            receiptBuffer,
             paymentMode: payment.paymentMode,
              isPendingCheque,
              chequeDetails,
@@ -271,6 +291,8 @@ static async sendPaymentEmails(emailData: {
             paymentDate,
             paymentReference: payment.paymentReference,
             pdfBuffer,
+            receiptNumber:receipt.receiptNumber,
+            receiptBuffer,
             paymentMode: payment.paymentMode,
             isPendingCheque,
             chequeDetails,
