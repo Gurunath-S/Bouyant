@@ -131,7 +131,7 @@ export interface BookingConfirmationEmailPayload {
   temporaryPassword?: string | null;
   pdfBuffer?: Buffer | null;
   receiptBuffer?: Buffer | null;
-  receiptNumber?:string
+  receiptNumber?: string | number | null;
   paymentMode?: string;
   isPendingCheque?: boolean;
   chequeDetails?: {
@@ -169,7 +169,7 @@ export interface PaymentAdminEmailPayload {
   notificationEmails: string[];
   pdfBuffer?: Buffer | null;
   receiptBuffer?: Buffer | null;
-  receiptNumber:number
+  receiptNumber?: string | number | null;
   paymentMode?: string;
   isPendingCheque?: boolean;
   chequeDetails?: {
@@ -554,7 +554,7 @@ export class EmailService {
           // Receipt PDF
           if (payload.receiptBuffer) {
             attachments.push({
-              filename: `${payload.receiptNumber}.pdf`,
+              filename: `${payload.receiptNumber ?? 'Receipt'}.pdf`,
               content: payload.receiptBuffer,
               contentType: 'application/pdf',
             });
@@ -755,6 +755,14 @@ export class EmailService {
             },
           ]
         : [];
+
+      if (payload.receiptBuffer) {
+        attachments.push({
+          filename: `${payload.receiptNumber ?? 'Receipt'}.pdf`,
+          content: payload.receiptBuffer,
+          contentType: 'application/pdf',
+        });
+      }
 
     const adminSubject = isRejectedCheque
       ? `Alert: Cheque Payment Rejected - ${payload.companyName} (${payload.bookingReference}) - ${payload.exhibitionTitle}`
