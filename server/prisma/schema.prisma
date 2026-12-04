@@ -137,6 +137,7 @@ model Company {
   industry       String      
   website        String?     
   remarks        String?     @default("Not Provided")
+  stallSpaceType String?
   spcode         String?     
   regNo          String?     @unique
   isDeleted      Boolean     @default(false)
