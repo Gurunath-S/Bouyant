@@ -83,7 +83,7 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
             />
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
-            Standard Razorpay checkout with Cards, UPI, or Netbanking.
+            Standard Razorpay checkout with UPI, Cards, or NetBanking.
           </p>
           <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1 text-[10px] font-bold text-blue-600 dark:text-blue-400">
             <CheckCircle2 className="w-3 h-3" />

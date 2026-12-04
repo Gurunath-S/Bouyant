@@ -22,7 +22,7 @@ import { TimerExtensionModal } from '../../../components/ui/TimerExtensionModal'
 import { AccountExistsLoginModal } from '../components/wizard/AccountExistsLoginModal';
 import { showAlert } from '../../../stores/dialogStore';
 import { normalizeCountryName } from '../../../data/indianStatesCities';
-import { loadRazorpay } from '../../../utils/razorpay';
+import { loadRazorpay, RAZORPAY_CHECKOUT_DISPLAY_CONFIG } from '../../../utils/razorpay';
 
 function generateFallbackBookingRef() {
   return 'BKG-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
@@ -829,6 +829,7 @@ export const BookingWizardPage: React.FC = () => {
       name: 'Buoyant Media',
       description: `Stall Reservation Booking — Ref: ${booking.bookingReference}`,
       order_id: orderInfo.razorpayOrderId,
+      config: RAZORPAY_CHECKOUT_DISPLAY_CONFIG,
       handler: async function (paymentResponse: any) {
         setIsGatewayActive(true);
         setIsTimerActive(false);

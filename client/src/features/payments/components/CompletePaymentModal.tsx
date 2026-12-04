@@ -5,7 +5,7 @@ import { paymentService } from '../../../services/payments/paymentService';
 import { useAuthStore } from '../../../stores/authStore';
 import { Button } from '../../../components/ui/Button';
 import { formatCurrency, formatDisplayDate, getPaymentDueDateBounds } from '../../../utils/date';
-import { loadRazorpay } from '../../../utils/razorpay';
+import { loadRazorpay, RAZORPAY_CHECKOUT_DISPLAY_CONFIG } from '../../../utils/razorpay';
 import { AdminPaymentModeSelector } from '../../bookings/components/wizard/AdminPaymentModeSelector';
 import type { PaymentExecutionMethod, ChequeDetails } from '@/types';
 import {
@@ -162,6 +162,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
         ? `Partial Payment — Ref: ${booking.bookingReference}`
         : `Balance Payment — Ref: ${booking.bookingReference}`,
       order_id: razorpayOrderId,
+      config: RAZORPAY_CHECKOUT_DISPLAY_CONFIG,
       handler: async function (paymentResponse: any) {
         try {
           setIsProcessing(true);
@@ -453,7 +454,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                   </span>
                 </div>
                 <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium pl-6">
-                  UPI • NetBanking • Credit/Debit Cards • Wallets
+                  UPI • Cards • NetBanking
                 </span>
               </div>
             ) : paymentMethod === 'CASH' ? (
@@ -614,7 +615,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                      Pay balance securely using UPI, Credit/Debit Cards, or Netbanking.
+                      Pay balance securely using UPI, Credit/Debit Cards, or NetBanking.
                     </p>
                   </div>
                 )}

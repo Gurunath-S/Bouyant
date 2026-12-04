@@ -1020,7 +1020,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 ) : (
                   <>
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                    <span>Secured by Razorpay • UPI, Cards, NetBanking</span>
+                    <span>Secured by Razorpay • UPI, Cards & NetBanking</span>
                   </>
                 )}
               </div>

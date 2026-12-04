@@ -57,3 +57,22 @@ export const loadRazorpay = (): Promise<boolean> => {
   });
 };
 
+/**
+ * Razorpay Standard Checkout display configuration that hides Wallet, EMI,
+ * and PayLater options so only UPI, Cards, and NetBanking appear
+ * without adding a custom section header block.
+ */
+export const RAZORPAY_CHECKOUT_DISPLAY_CONFIG = {
+  display: {
+    hide: [
+      { method: 'wallet' },
+      { method: 'emi' },
+      { method: 'cardless_emi' },
+      { method: 'paylater' },
+    ],
+    preferences: {
+      show_default_blocks: true,
+    },
+  },
+} as const;
+
