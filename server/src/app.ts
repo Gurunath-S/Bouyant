@@ -72,7 +72,7 @@ export const createApp = (): Express => {
   app.use(cookieParser());
 
   // Health Check Endpoint
-  app.get('/api/v1/health', (req: Request, res: Response) => {
+  app.get('/api/v1/health', (_req: Request, res: Response) => {
     res.status(200).json({
       status: 'OK',
       timestamp: new Date().toISOString(),

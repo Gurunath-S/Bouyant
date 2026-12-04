@@ -4,7 +4,7 @@ import { ApiError } from '../utils/apiError.js';
 import { Permission, hasUserPermission } from '../config/permissions.js';
 
 export const requirePermission = (...permissions: Permission[]) => {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
     if (!req.user) {
       return next(ApiError.unauthorized('Authentication token missing or invalid.'));
     }
@@ -24,7 +24,7 @@ export const requirePermission = (...permissions: Permission[]) => {
 };
 
 export const requireAllPermissions = (...permissions: Permission[]) => {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
     if (!req.user) {
       return next(ApiError.unauthorized('Authentication token missing or invalid.'));
     }
