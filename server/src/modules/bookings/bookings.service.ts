@@ -214,6 +214,41 @@ public static async createInvoice(
     },
   });
 }
+
+public static async createReceipt(
+  tx: Prisma.TransactionClient,
+  booking: any, 
+  payment: Payment,
+  paymentAmount: Prisma.Decimal
+) {
+
+    const isFullPayment = paymentAmount.equals(new Prisma.Decimal(booking.grandTotal.toString()));
+
+  // 1. Full Payment na direct-ah booking-oda exact values edukkurom (No paise mismatch)
+  // 2. Partial Payment na nearest rupee-ku round-off pannurom
+  const totalAmount = isFullPayment
+    ? new Prisma.Decimal(booking.totalAmount.toString())
+    : new Prisma.Decimal(Math.round(paymentAmount.div(new Prisma.Decimal(1.18)).toNumber()));
+
+  const taxAmount = paymentAmount.minus(totalAmount);
+
+
+  return await tx.receipt.create({
+    data: {
+
+      bookingId: booking.id,
+      paymentId: payment.id,
+      totalAmount,
+      taxAmount,
+      grandTotal: paymentAmount,  
+    },
+     include: {
+        booking: true,
+        payment: true,
+   },
+  });
+}
+
  static async createCashBooking(
     user: AuthenticatedRequest['user'],
     input: CreateBookingInput,
@@ -407,6 +442,14 @@ public static async createInvoice(
             referenceNote: input.referenceNote || null,
           },
         });
+
+        const receipt = await this.createReceipt(
+            tx,
+            booking,
+            payment,
+            paidAmount
+          );
+
         // Generate invoice ONLY when full payment is completed
         const invoice = isFullyPaid
           ? await this.createInvoice(tx, booking, payment, grandTotal)
@@ -517,7 +560,7 @@ public static async createInvoice(
               booking: updatedBooking,
               payment,
               invoice,
-
+              receipt,
               // Amount received in this transaction only
               paymentAmount: payment.amount,
 
@@ -898,6 +941,7 @@ if (resultCash.emailData) {
           booking,
           payment,
           invoice: null,
+          receipt:null,
 
           // Actual cheque amount, not verified paid amount
           paymentAmount: booking.paidAmount,
