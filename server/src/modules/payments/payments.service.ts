@@ -1,6 +1,6 @@
 import { prisma } from '../../config/db.js';
 import { ApiError } from '../../utils/apiError.js';
-import { Prisma, PaymentStatus,PaymentMode,BookingStatus,BookingPaymentStatus,StallStatus,ReminderStatus} from '@prisma/client';
+import { Prisma, PaymentStatus, PaymentMode, BookingStatus, BookingPaymentStatus, StallStatus, ReminderStatus } from '@prisma/client';
 import crypto from "crypto";
 import { env } from '../../config/env.js';
 import { razorpay } from '../../config/razorpay.js';
@@ -8,7 +8,7 @@ import { TokenPayload } from '../../utils/jwt.js';
 import { generateReference } from '../../utils/reference.js';
 import { normalizePagination } from '../../utils/pagination.js';
 import { updateBookingPaymentReminder } from '../../services/paymentReminder.service.js'
-import {PaymentNotificationService} from '../../services/paymentNotification.service.js'
+import { PaymentNotificationService } from '../../services/paymentNotification.service.js'
 import { formatDateDMY } from '../../utils/dateHelper.js';
 import { BookingsService } from '../bookings/bookings.service.js';
 export class PaymentsService {
@@ -17,182 +17,330 @@ export class PaymentsService {
   /**
    * VERIFY PAYMENT SERVER-SIDE
    */
- static async verifyAndProcessPayment(data: {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
-  skipSignatureCheck?: boolean;
-}) {
-  // =========================================================
-  // 1. BASIC INPUT VALIDATION
-  // =========================================================
+  static async verifyAndProcessPayment(data: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+    skipSignatureCheck?: boolean;
+  }) {
+    // =========================================================
+    // 1. BASIC INPUT VALIDATION
+    // =========================================================
 
-  if (
-    !data.razorpay_order_id ||
-    !data.razorpay_payment_id ||
-    (!data.skipSignatureCheck && !data.razorpay_signature)
-  ) {
-    throw ApiError.badRequest(
-      'Razorpay payment details are required.'
-    );
-  }
-
-  // =========================================================
-  // 2. FIND OUR PAYMENT
-  // =========================================================
-
-  const payment = await prisma.payment.findUnique({
-    where: {
-      razorpayOrderId: data.razorpay_order_id,
-    },
-  });
-
-  if (!payment) {
-    throw ApiError.notFound(
-      'Payment record not found for this Razorpay order.'
-    );
-  }
-
-  // =========================================================
-  // 3. IDEMPOTENCY CHECK
-  //
-  // If this exact payment was already processed successfully,
-  // don't process the booking again.
-  // =========================================================
-
-  if (payment.status === 'SUCCESS') {
-    return {
-      success: true,
-      message: 'Payment has already been processed.',
-      data: {
-        paymentId: payment.id,
-        bookingId: payment.bookingId,
-        paymentStatus: 'SUCCESS',
-      },
-    };
-  }
-
-  // Only PENDING payment can continue.
-  if (payment.status !== 'PENDING') {
-    throw ApiError.badRequest(
-      `Payment verification is not allowed because payment status is ${payment.status}.`
-    );
-  }
-
-  // =========================================================
-  // 4. VERIFY RAZORPAY SIGNATURE
-  // =========================================================
-
-  if (!data.skipSignatureCheck) {
-    const signatureBody =
-      `${data.razorpay_order_id}|${data.razorpay_payment_id}`;
-
-    const expectedSignature = crypto
-      .createHmac(
-        'sha256',
-        env.RAZORPAY_API_SECRET
-      )
-      .update(signatureBody)
-      .digest('hex');
-
-    const receivedSignature = data.razorpay_signature;
-
-    const expectedBuffer = Buffer.from(
-      expectedSignature,
-      'utf8'
-    );
-
-    const receivedBuffer = Buffer.from(
-      receivedSignature,
-      'utf8'
-    );
-
-    const isAuthentic =
-      expectedBuffer.length === receivedBuffer.length &&
-      crypto.timingSafeEqual(
-        expectedBuffer,
-        receivedBuffer
-      );
-
-    if (!isAuthentic) {
+    if (
+      !data.razorpay_order_id ||
+      !data.razorpay_payment_id ||
+      (!data.skipSignatureCheck && !data.razorpay_signature)
+    ) {
       throw ApiError.badRequest(
-        'Payment signature verification failed.'
+        'Razorpay payment details are required.'
       );
     }
-  }
 
-  // =========================================================
-  // 5. FETCH PAYMENT FROM RAZORPAY
-  //
-  // Never trust only the frontend response.
-  // Ask Razorpay for the actual payment information.
-  // =========================================================
+    // =========================================================
+    // 2. FIND OUR PAYMENT
+    // =========================================================
 
-  let razorpayPayment;
+    const payment = await prisma.payment.findUnique({
+      where: {
+        razorpayOrderId: data.razorpay_order_id,
+      },
+    });
 
-  try {
-    razorpayPayment =
-      await razorpay.payments.fetch(
-        data.razorpay_payment_id
+    if (!payment) {
+      throw ApiError.notFound(
+        'Payment record not found for this Razorpay order.'
       );
-  } catch (_error) {
-    throw ApiError.internal(
-      'Unable to verify the payment with the payment gateway.'
-    );
-  }
+    }
 
-  // =========================================================
-  // 6. VERIFY PAYMENT BELONGS TO OUR RAZORPAY ORDER
-  // =========================================================
+    // =========================================================
+    // 3. IDEMPOTENCY CHECK
+    //
+    // If this exact payment was already processed successfully,
+    // don't process the booking again.
+    // =========================================================
 
-  if (
-    razorpayPayment.order_id !==
-    payment.razorpayOrderId
-  ) {
-    throw ApiError.badRequest(
-      'Razorpay payment does not belong to this order.'
-    );
-  }
+    if (payment.status === 'SUCCESS') {
+      return {
+        success: true,
+        message: 'Payment has already been processed.',
+        data: {
+          paymentId: payment.id,
+          bookingId: payment.bookingId,
+          paymentStatus: 'SUCCESS',
+        },
+      };
+    }
 
-  // =========================================================
-  // 7. VERIFY CURRENCY
-  // =========================================================
+    // Only PENDING payment can continue.
+    if (payment.status !== 'PENDING') {
+      throw ApiError.badRequest(
+        `Payment verification is not allowed because payment status is ${payment.status}.`
+      );
+    }
 
-  if (razorpayPayment.currency !== 'INR') {
-    throw ApiError.badRequest(
-      'Invalid payment currency.'
-    );
-  }
+    // =========================================================
+    // 4. VERIFY RAZORPAY SIGNATURE
+    // =========================================================
 
-  // =========================================================
-  // 8. VERIFY AMOUNT
-  //
-  // payment.amount comes from OUR database.
-  // Never trust amount from frontend.
-  // =========================================================
+    if (!data.skipSignatureCheck) {
+      const signatureBody =
+        `${data.razorpay_order_id}|${data.razorpay_payment_id}`;
 
-  const expectedAmountPaise = new Prisma.Decimal(
-    payment.amount.toString()
-  )
-    .mul(100)
-    .toNumber();
+      const expectedSignature = crypto
+        .createHmac(
+          'sha256',
+          env.RAZORPAY_API_SECRET
+        )
+        .update(signatureBody)
+        .digest('hex');
 
-  if (
-    razorpayPayment.amount !==
-    expectedAmountPaise
-  ) {
-    throw ApiError.badRequest(
-      'Payment amount does not match the expected payment amount.'
-    );
-  }
+      const receivedSignature = data.razorpay_signature;
 
-  // =========================================================
-  // 9. HANDLE FAILED PAYMENT
-  // =========================================================
+      const expectedBuffer = Buffer.from(
+        expectedSignature,
+        'utf8'
+      );
 
-  if (razorpayPayment.status === 'failed') {
-    return await prisma.$transaction(
+      const receivedBuffer = Buffer.from(
+        receivedSignature,
+        'utf8'
+      );
+
+      const isAuthentic =
+        expectedBuffer.length === receivedBuffer.length &&
+        crypto.timingSafeEqual(
+          expectedBuffer,
+          receivedBuffer
+        );
+
+      if (!isAuthentic) {
+        throw ApiError.badRequest(
+          'Payment signature verification failed.'
+        );
+      }
+    }
+
+    // =========================================================
+    // 5. FETCH PAYMENT FROM RAZORPAY
+    //
+    // Never trust only the frontend response.
+    // Ask Razorpay for the actual payment information.
+    // =========================================================
+
+    let razorpayPayment;
+
+    try {
+      razorpayPayment =
+        await razorpay.payments.fetch(
+          data.razorpay_payment_id
+        );
+    } catch (_error) {
+      throw ApiError.internal(
+        'Unable to verify the payment with the payment gateway.'
+      );
+    }
+
+    // =========================================================
+    // 6. VERIFY PAYMENT BELONGS TO OUR RAZORPAY ORDER
+    // =========================================================
+
+    if (
+      razorpayPayment.order_id !==
+      payment.razorpayOrderId
+    ) {
+      throw ApiError.badRequest(
+        'Razorpay payment does not belong to this order.'
+      );
+    }
+
+    // =========================================================
+    // 7. VERIFY CURRENCY
+    // =========================================================
+
+    if (razorpayPayment.currency !== 'INR') {
+      throw ApiError.badRequest(
+        'Invalid payment currency.'
+      );
+    }
+
+    // =========================================================
+    // 8. VERIFY AMOUNT
+    //
+    // payment.amount comes from OUR database.
+    // Never trust amount from frontend.
+    // =========================================================
+
+    const expectedAmountPaise = new Prisma.Decimal(
+      payment.amount.toString()
+    )
+      .mul(100)
+      .toNumber();
+
+    if (
+      razorpayPayment.amount !==
+      expectedAmountPaise
+    ) {
+      throw ApiError.badRequest(
+        'Payment amount does not match the expected payment amount.'
+      );
+    }
+
+    // =========================================================
+    // 9. HANDLE FAILED PAYMENT
+    // =========================================================
+
+    if (razorpayPayment.status === 'failed') {
+      return await prisma.$transaction(
+        async (tx) => {
+          const currentPayment =
+            await tx.payment.findUnique({
+              where: {
+                id: payment.id,
+              },
+            });
+
+          if (!currentPayment) {
+            throw ApiError.notFound(
+              'Payment record not found.'
+            );
+          }
+
+          // Another request may have already succeeded.
+          if (currentPayment.status === 'SUCCESS') {
+            return {
+              success: true,
+              message:
+                'Payment has already been processed.',
+              data: {
+                paymentId: currentPayment.id,
+                bookingId:
+                  currentPayment.bookingId,
+                paymentStatus: 'SUCCESS',
+              },
+            };
+          }
+
+          if (currentPayment.status !== 'PENDING') {
+            throw ApiError.badRequest(
+              `Payment is already ${currentPayment.status}.`
+            );
+          }
+
+          // -----------------------------------------------------
+          // Get booking
+          // -----------------------------------------------------
+
+          const booking =
+            await tx.booking.findUnique({
+              where: {
+                id: currentPayment.bookingId,
+              },
+              include: {
+                company: {
+                  include: {
+                    users: {
+                      select: {
+                        id: true,
+                      },
+                    },
+                  },
+                },
+                stalls: {
+                  include: {
+                    stall: true,
+                  },
+                },
+              },
+            });
+
+          if (!booking) {
+            throw ApiError.notFound(
+              'Booking not found.'
+            );
+          }
+
+          // -----------------------------------------------------
+          // Mark payment failed
+          // -----------------------------------------------------
+
+          const updatedPayment =
+            await tx.payment.updateMany({
+              where: {
+                id: currentPayment.id,
+                status: 'PENDING',
+              },
+              data: {
+                status: 'FAILED',
+                razorpayPaymentId:
+                  data.razorpay_payment_id,
+                razorpaySignature:
+                  data.razorpay_signature,
+                failureReason:
+                  razorpayPayment.error_description ||
+                  'Razorpay payment failed.',
+              },
+            });
+
+          if (updatedPayment.count !== 1) {
+            throw ApiError.conflict(
+              'Payment was already processed.'
+            );
+          }
+
+          // -----------------------------------------------------
+          // IMPORTANT:
+          //
+          // Do NOT immediately release the stall if your
+          // business rule is to keep the 30-minute hold.
+          //
+          // Keep:
+          // Booking = PENDING_PAYMENT
+          // Stall   = PAYMENT_PENDING
+          //
+          // The expiry mechanism will release it later.
+          // -----------------------------------------------------
+
+          return {
+            success: false,
+            message:
+              'Payment failed. Your payment attempt was unsuccessful. The stall hold remains active until it expires.',
+            data: {
+              paymentId: currentPayment.id,
+              bookingId: booking.id,
+              paymentStatus: 'FAILED',
+              bookingStatus: booking.status,
+              balanceAmount:
+                booking.balanceAmount,
+            },
+          };
+        },
+        {
+          timeout: 10000,
+        }
+      );
+    }
+
+    // =========================================================
+    // 10. ONLY CAPTURED PAYMENT CAN CONFIRM BOOKING
+    // =========================================================
+
+    if (razorpayPayment.status !== 'captured') {
+      throw ApiError.badRequest(
+        `Payment is not captured. Current status: ${razorpayPayment.status}`
+      );
+    }
+
+    // =========================================================
+    // 11. FINAL DATABASE TRANSACTION
+    // =========================================================
+
+    const result = await prisma.$transaction(
       async (tx) => {
+        // =====================================================
+        // Re-read Payment inside transaction
+        // =====================================================
+
         const currentPayment =
           await tx.payment.findUnique({
             where: {
@@ -206,53 +354,72 @@ export class PaymentsService {
           );
         }
 
-        // Another request may have already succeeded.
+        // =====================================================
+        // IDEMPOTENCY
+        // =====================================================
+
         if (currentPayment.status === 'SUCCESS') {
           return {
-            success: true,
-            message:
-              'Payment has already been processed.',
-            data: {
-              paymentId: currentPayment.id,
-              bookingId:
-                currentPayment.bookingId,
-              paymentStatus: 'SUCCESS',
+            response: {
+              success: true,
+              message:
+                'Payment has already been processed.',
+              data: {
+                paymentId: currentPayment.id,
+                bookingId:
+                  currentPayment.bookingId,
+                paymentStatus: 'SUCCESS',
+              },
             },
+            emailData: null,
           };
         }
 
-        if (currentPayment.status !== 'PENDING') {
+        // If Razorpay captured the funds, accept the payment even if an aggressive hold expiration
+        // or cleanup job previously marked the attempt as FAILED or CANCELLED.
+        if (
+          currentPayment.status !== 'PENDING' &&
+          currentPayment.status !== 'FAILED' &&
+          currentPayment.status !== 'CANCELLED'
+        ) {
           throw ApiError.badRequest(
             `Payment is already ${currentPayment.status}.`
           );
         }
 
-        // -----------------------------------------------------
-        // Get booking
-        // -----------------------------------------------------
+        // =====================================================
+        // GET BOOKING
+        // =====================================================
 
-	      const booking =
-	        await tx.booking.findUnique({
-	          where: {
-	            id: currentPayment.bookingId,
-	          },
-	          include: {
-	            company: {
-	              include: {
-	                users: {
-	                  select: {
-	                    id: true,
-	                  },
-	                },
-	              },
-	            },
-	            stalls: {
-	              include: {
-	                stall: true,
-	              },
-	            },
-	          },
-	        });
+        const booking =
+          await tx.booking.findUnique({
+            where: {
+              id: currentPayment.bookingId,
+            },
+            include: {
+              company: {
+                include: {
+                  users: {
+                    select: {
+                      id: true,
+                      username: true,
+                      email: true,
+                    },
+                  },
+                },
+              },
+              stalls: {
+                include: {
+                  stall: true,
+                },
+              },
+              exhibition: {
+                include: {
+                  createdBy: true,
+                },
+              },
+            },
+          });
 
         if (!booking) {
           throw ApiError.notFound(
@@ -260,58 +427,324 @@ export class PaymentsService {
           );
         }
 
-        // -----------------------------------------------------
-        // Mark payment failed
-        // -----------------------------------------------------
+        // =====================================================
+        // BOOKING STATE VALIDATION
+        // =====================================================
 
-        const updatedPayment =
-          await tx.payment.updateMany({
-            where: {
-              id: currentPayment.id,
-              status: 'PENDING',
-            },
-            data: {
-              status: 'FAILED',
-              razorpayPaymentId:
-                data.razorpay_payment_id,
-              razorpaySignature:
-                data.razorpay_signature,
-              failureReason:
-                razorpayPayment.error_description ||
-                'Razorpay payment failed.',
-            },
-          });
-
-        if (updatedPayment.count !== 1) {
+        // If Razorpay captured the payment, allow completing the booking
+        // even if the 30s background cron or client hold timer marked it EXPIRED or CANCELLED,
+        // or if it is currently INITIATED, HELD, or CONFIRMED.
+        if (
+          booking.status !== 'PENDING_PAYMENT' &&
+          booking.status !== 'EXPIRED' &&
+          booking.status !== 'CONFIRMED' &&
+          booking.status !== 'CANCELLED' &&
+          booking.status !== 'INITIATED' &&
+          booking.status !== 'HELD'
+        ) {
           throw ApiError.conflict(
-            'Payment was already processed.'
+            `Booking cannot be completed because its current status is ${booking.status}.`
           );
         }
 
-        // -----------------------------------------------------
-        // IMPORTANT:
-        //
-        // Do NOT immediately release the stall if your
-        // business rule is to keep the 30-minute hold.
-        //
-        // Keep:
-        // Booking = PENDING_PAYMENT
-        // Stall   = PAYMENT_PENDING
-        //
-        // The expiry mechanism will release it later.
-        // -----------------------------------------------------
+        const stallIds =
+          booking.stalls.map(
+            (item) => item.stallId
+          );
+
+        // 1. Fetch current live stall records within transaction
+        const freshStalls = await tx.stall.findMany({
+          where: { id: { in: stallIds } },
+        });
+
+        if (freshStalls.length !== stallIds.length) {
+          throw ApiError.notFound('One or more stalls associated with this booking no longer exist.');
+        }
+
+        // 2. Prevent Double Booking: Check if any stall was booked by another confirmed booking
+        const conflictingBooked = await tx.bookingStall.findMany({
+          where: {
+            stallId: { in: stallIds },
+            bookingId: { not: booking.id },
+            booking: {
+              isDeleted: false,
+              status: 'CONFIRMED',
+            } as any,
+          },
+          include: { stall: true },
+        });
+
+        if (conflictingBooked.length > 0) {
+          const conflictStallNumbers = (conflictingBooked as any[])
+            .map((b) => b.stall?.stallNumber || b.stallId)
+            .join(', ');
+          throw ApiError.conflict(
+            `Double Booking Conflict: Stall(s) ${conflictStallNumbers} were confirmed for another client.`
+          );
+        }
+
+        // 3. For UNPAID initial payment, ensure stalls are not actively held by an unrelated third-party
+        if (booking.paymentStatus === 'UNPAID') {
+          const companyUserIds = new Set(
+            (booking.company.users || []).map((companyUser) => companyUser.id)
+          );
+
+          // Admins, SuperAdmins, and Staff are privileged users who can initiate/hold bookings
+          const privilegedUsers = await tx.user.findMany({
+            where: { role: { in: ['ADMIN', 'SUPERADMIN', 'STAFF'] } },
+            select: { id: true },
+          });
+          const privilegedUserIds = new Set(privilegedUsers.map((u) => u.id));
+
+          const now = new Date();
+
+          for (const stall of freshStalls) {
+            // If stall is held by another active user whose hold timer is still running
+            const isHeldByAnother =
+              stall.heldByUserId &&
+              !companyUserIds.has(stall.heldByUserId) &&
+              !privilegedUserIds.has(stall.heldByUserId);
+
+            const isHoldActive = stall.heldUntil && stall.heldUntil.getTime() > now.getTime();
+
+            if (
+              (stall.status === 'TEMPORARILY_HELD' || stall.status === 'PAYMENT_PENDING') &&
+              isHeldByAnother &&
+              isHoldActive
+            ) {
+              throw ApiError.conflict(
+                `Stall ${stall.stallNumber} is currently held by another user. Cannot confirm booking.`
+              );
+            }
+          }
+        }
+
+        // =====================================================
+        // CALCULATE BALANCE
+        // =====================================================
+
+        const paymentAmount =
+          new Prisma.Decimal(
+            currentPayment.amount.toString()
+          );
+
+        const grandTotal = new Prisma.Decimal(booking.grandTotal.toString());
+        const currentPaid = new Prisma.Decimal(booking.paidAmount?.toString() || '0');
+        let currentBalance = new Prisma.Decimal(
+          booking.balanceAmount?.toString() || '0'
+        );
+
+        // Reconcile currentBalance if uninitialized or non-positive while grandTotal - currentPaid > 0
+        if (currentBalance.lessThanOrEqualTo(0)) {
+          const calculated = grandTotal.minus(currentPaid);
+          if (calculated.greaterThan(0)) {
+            currentBalance = calculated;
+          }
+        }
+
+        // Prevent payment from exceeding balance.
+        if (
+          paymentAmount.greaterThan(
+            currentBalance
+          )
+        ) {
+          throw ApiError.badRequest(
+            'Payment amount exceeds the remaining booking balance.'
+          );
+        }
+
+        const remainingBalance =
+          currentBalance.minus(
+            paymentAmount
+          );
+
+        const finalBalance =
+          remainingBalance.lessThan(0)
+            ? new Prisma.Decimal(0)
+            : remainingBalance;
+
+        const bookingIsFullyPaid =
+          finalBalance.equals(0);
+
+        // =====================================================
+        // ATOMIC PAYMENT STATE CHANGE
+        // =====================================================
+
+        const paymentUpdate =
+          await tx.payment.updateMany({
+            where: {
+              id: currentPayment.id,
+              status: { in: ['PENDING', 'FAILED', 'CANCELLED'] },
+            },
+            data: {
+              status: 'SUCCESS',
+              razorpayPaymentId:
+                data.razorpay_payment_id,
+              transactionId:
+                currentPayment.transactionId || data.razorpay_payment_id,
+              razorpaySignature:
+                data.razorpay_signature,
+              paidAt: new Date(),
+              installmentType: bookingIsFullyPaid ? "FULL_PAID" : `PARTIAL_PAID|DUE${formatDateDMY(currentPayment?.nextPaymentDate)}`
+            },
+          });
+
+        // =====================================================
+        // CONCURRENCY PROTECTION
+        // =====================================================
+
+        if (paymentUpdate.count !== 1) {
+          throw ApiError.conflict(
+            'This payment has already been processed.'
+          );
+        }
+
+        // =====================================================
+        // UPDATE BOOKING
+        // =====================================================
+        const updatedPayment = await tx.payment.findUnique({
+          where: { id: currentPayment.id },
+        });
+
+        const newPaidAmount = new Prisma.Decimal(booking.paidAmount?.toString() || '0').add(paymentAmount);
+
+        const updatedBooking = await tx.booking.update({
+          where: {
+            id: booking.id,
+
+          },
+          data: {
+            paidAmount: newPaidAmount,
+            balanceAmount: finalBalance,
+            status: bookingIsFullyPaid ? 'CONFIRMED' : 'PENDING_PAYMENT',
+            paymentStatus:
+              bookingIsFullyPaid
+                ? 'PAID_FULL'
+                : 'PARTIALLY_PAID',
+          },
+        });
+
+        // =====================================================
+        // FIRST SUCCESSFUL PAYMENT → CONFIRM ALL STALLS
+        // =====================================================
+
+        if (
+          booking.paymentStatus === 'UNPAID' ||
+          booking.status === 'CANCELLED' ||
+          booking.status === 'EXPIRED' ||
+          booking.status === 'INITIATED' ||
+          booking.status === 'HELD'
+        ) {
+          const stallUpdate =
+            await tx.stall.updateMany({
+              where: {
+                id: {
+                  in: stallIds,
+                },
+                status: {
+                  in: [
+                    'AVAILABLE',
+                    'TEMPORARILY_HELD',
+                    'PAYMENT_PENDING',
+                    'BOOKING_IN_PROGRESS',
+                    'BLOCKED',
+                  ],
+                },
+              },
+              data: {
+                status: 'BOOKED_CONFIRMED',
+                heldUntil: null,
+                heldByUserId: null,
+              },
+            });
+
+          if (stallUpdate.count !== stallIds.length) {
+            throw ApiError.conflict(
+              'One or more stalls could not be confirmed.'
+            );
+          }
+        }
+
+        const receipt = await BookingsService.createReceipt(tx, booking, currentPayment, paymentAmount);
+
+        // Generate Official Tax Invoice ONLY when full payment is completed
+        const invoice = bookingIsFullyPaid
+          ? await BookingsService.createInvoice(tx, booking, currentPayment, grandTotal)
+          : null;
+        try {
+          await updateBookingPaymentReminder(
+            tx,
+            updatedBooking.id,
+            currentPayment.id,
+            bookingIsFullyPaid ? null : (currentPayment.nextPaymentDate || new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
+            updatedBooking.balanceAmount
+          );
+        } catch (reminderErr: any) {
+          console.warn('Payment reminder scheduling warning (non-fatal):', reminderErr?.message || reminderErr);
+        }
+
+        // Automatically cancel any other abandoned pending attempts for this booking
+        await tx.payment.updateMany({
+          where: {
+            bookingId: booking.id,
+            id: { not: currentPayment.id },
+            status: 'PENDING',
+          },
+          data: {
+            status: 'CANCELLED',
+            failureReason: 'Abandoned - payment completed via another attempt',
+          },
+        });
+        // =====================================================
+        // RESPONSE
+        // =====================================================
+
+        const response = {
+          success: true,
+
+          message: bookingIsFullyPaid
+            ? 'Payment successful. Booking confirmed.'
+            : 'Payment successful. Remaining balance is pending.',
+
+          data: {
+            paymentId:
+              currentPayment.id,
+
+            paymentReference:
+              currentPayment.paymentReference,
+
+            paymentStatus:
+              'SUCCESS',
+
+            bookingId:
+              booking.id,
+
+            bookingStatus:
+              bookingIsFullyPaid
+                ? 'CONFIRMED'
+                : 'PENDING_PAYMENT',
+
+            paidAmount:
+              paymentAmount,
+
+            balanceAmount:
+              finalBalance,
+
+            paidAt: new Date()
+          },
+        };
 
         return {
-          success: false,
-          message:
-            'Payment failed. Your payment attempt was unsuccessful. The stall hold remains active until it expires.',
-          data: {
-            paymentId: currentPayment.id,
-            bookingId: booking.id,
-            paymentStatus: 'FAILED',
-            bookingStatus: booking.status,
-            balanceAmount:
-              booking.balanceAmount,
+          response,
+          emailData: {
+            booking,
+            payment: updatedPayment,
+            paymentAmount,
+            finalBalance,
+            newPaidAmount,
+            isInitialPayment: booking.paymentStatus === 'UNPAID',
+            invoice: invoice,
+            receipt,
           },
         };
       },
@@ -319,719 +752,286 @@ export class PaymentsService {
         timeout: 10000,
       }
     );
-  }
 
-  // =========================================================
-  // 10. ONLY CAPTURED PAYMENT CAN CONFIRM BOOKING
-  // =========================================================
+    // OUT OF BAND SIDE-EFFECTS (AFTER DB TRANSACTION COMMITS)
 
-  if (razorpayPayment.status !== 'captured') {
-    throw ApiError.badRequest(
-      `Payment is not captured. Current status: ${razorpayPayment.status}`
-    );
-  }
+    if (result.emailData) {
+      const {
+        booking,
+        payment,
+        invoice,
+        receipt,
+        paymentAmount,
+        finalBalance,
+        newPaidAmount,
+        isInitialPayment,
+      } = result.emailData;
 
-  // =========================================================
-  // 11. FINAL DATABASE TRANSACTION
-  // =========================================================
-
-  const result = await prisma.$transaction(
-    async (tx) => {
-      // =====================================================
-      // Re-read Payment inside transaction
-      // =====================================================
-
-      const currentPayment =
-        await tx.payment.findUnique({
-          where: {
-            id: payment.id,
-          },
-        });
-
-      if (!currentPayment) {
-        throw ApiError.notFound(
-          'Payment record not found.'
-        );
-      }
-
-      // =====================================================
-      // IDEMPOTENCY
-      // =====================================================
-
-      if (currentPayment.status === 'SUCCESS') {
-        return {
-          response: {
-            success: true,
-            message:
-              'Payment has already been processed.',
-            data: {
-              paymentId: currentPayment.id,
-              bookingId:
-                currentPayment.bookingId,
-              paymentStatus: 'SUCCESS',
-            },
-          },
-          emailData: null,
-        };
-      }
-
-      // If Razorpay captured the funds, accept the payment even if an aggressive hold expiration
-      // or cleanup job previously marked the attempt as FAILED or CANCELLED.
-      if (
-        currentPayment.status !== 'PENDING' &&
-        currentPayment.status !== 'FAILED' &&
-        currentPayment.status !== 'CANCELLED'
-      ) {
-        throw ApiError.badRequest(
-          `Payment is already ${currentPayment.status}.`
-        );
-      }
-
-      // =====================================================
-      // GET BOOKING
-      // =====================================================
-
-      const booking =
-        await tx.booking.findUnique({
-          where: {
-            id: currentPayment.bookingId,
-          },
-          include: {
-            company: {
-              include: {
-                users: {
-                  select: {
-                    id: true,
-                    username: true,
-                    email: true,
-                  },
-                },
-              },
-            },
-            stalls: {
-              include: {
-                stall: true,
-              },
-            },
-            exhibition: {
-              include: {
-                createdBy: true,
-              },
-            },
-          },
-        });
-
-      if (!booking) {
-        throw ApiError.notFound(
-          'Booking not found.'
-        );
-      }
-
-      // =====================================================
-      // BOOKING STATE VALIDATION
-      // =====================================================
-
-      // If Razorpay captured the payment, allow completing the booking
-      // even if the 30s background cron or client hold timer marked it EXPIRED or CANCELLED,
-      // or if it is currently INITIATED, HELD, or CONFIRMED.
-      if (
-        booking.status !== 'PENDING_PAYMENT' &&
-        booking.status !== 'EXPIRED' &&
-        booking.status !== 'CONFIRMED' &&
-        booking.status !== 'CANCELLED' &&
-        booking.status !== 'INITIATED' &&
-        booking.status !== 'HELD'
-      ) {
-        throw ApiError.conflict(
-          `Booking cannot be completed because its current status is ${booking.status}.`
-        );
-      }
-
-      const stallIds =
-        booking.stalls.map(
-          (item) => item.stallId
-        );
-
-      // 1. Fetch current live stall records within transaction
-      const freshStalls = await tx.stall.findMany({
-        where: { id: { in: stallIds } },
+      void PaymentNotificationService.sendPaymentEmails({
+        booking,
+        payment,
+        invoice,
+        receipt,
+        paymentAmount,
+        finalBalance,
+        newPaidAmount,
+        isInitialPayment,
       });
-
-      if (freshStalls.length !== stallIds.length) {
-        throw ApiError.notFound('One or more stalls associated with this booking no longer exist.');
-      }
-
-      // 2. Prevent Double Booking: Check if any stall was booked by another confirmed booking
-      const conflictingBooked = await tx.bookingStall.findMany({
-        where: {
-          stallId: { in: stallIds },
-          bookingId: { not: booking.id },
-          booking: {
-            isDeleted: false,
-            status: 'CONFIRMED',
-          } as any,
-        },
-        include: { stall: true },
-      });
-
-      if (conflictingBooked.length > 0) {
-        const conflictStallNumbers = (conflictingBooked as any[])
-          .map((b) => b.stall?.stallNumber || b.stallId)
-          .join(', ');
-        throw ApiError.conflict(
-          `Double Booking Conflict: Stall(s) ${conflictStallNumbers} were confirmed for another client.`
-        );
-      }
-
-      // 3. For UNPAID initial payment, ensure stalls are not actively held by an unrelated third-party
-      if (booking.paymentStatus === 'UNPAID') {
-        const companyUserIds = new Set(
-          (booking.company.users || []).map((companyUser) => companyUser.id)
-        );
-
-        // Admins, SuperAdmins, and Staff are privileged users who can initiate/hold bookings
-        const privilegedUsers = await tx.user.findMany({
-          where: { role: { in: ['ADMIN', 'SUPERADMIN', 'STAFF'] } },
-          select: { id: true },
-        });
-        const privilegedUserIds = new Set(privilegedUsers.map((u) => u.id));
-
-        const now = new Date();
-
-        for (const stall of freshStalls) {
-          // If stall is held by another active user whose hold timer is still running
-          const isHeldByAnother =
-            stall.heldByUserId &&
-            !companyUserIds.has(stall.heldByUserId) &&
-            !privilegedUserIds.has(stall.heldByUserId);
-
-          const isHoldActive = stall.heldUntil && stall.heldUntil.getTime() > now.getTime();
-
-          if (
-            (stall.status === 'TEMPORARILY_HELD' || stall.status === 'PAYMENT_PENDING') &&
-            isHeldByAnother &&
-            isHoldActive
-          ) {
-            throw ApiError.conflict(
-              `Stall ${stall.stallNumber} is currently held by another user. Cannot confirm booking.`
-            );
-          }
-        }
-      }
-
-      // =====================================================
-      // CALCULATE BALANCE
-      // =====================================================
-
-      const paymentAmount =
-        new Prisma.Decimal(
-          currentPayment.amount.toString()
-        );
-
-      const grandTotal = new Prisma.Decimal(booking.grandTotal.toString());
-      const currentPaid = new Prisma.Decimal(booking.paidAmount?.toString() || '0');
-      let currentBalance = new Prisma.Decimal(
-        booking.balanceAmount?.toString() || '0'
-      );
-
-      // Reconcile currentBalance if uninitialized or non-positive while grandTotal - currentPaid > 0
-      if (currentBalance.lessThanOrEqualTo(0)) {
-        const calculated = grandTotal.minus(currentPaid);
-        if (calculated.greaterThan(0)) {
-          currentBalance = calculated;
-        }
-      }
-
-      // Prevent payment from exceeding balance.
-      if (
-        paymentAmount.greaterThan(
-          currentBalance
-        )
-      ) {
-        throw ApiError.badRequest(
-          'Payment amount exceeds the remaining booking balance.'
-        );
-      }
-  
-      const remainingBalance =
-        currentBalance.minus(
-          paymentAmount
-        );
-
-      const finalBalance =
-        remainingBalance.lessThan(0)
-          ? new Prisma.Decimal(0)
-          : remainingBalance;
-
-      const bookingIsFullyPaid =
-        finalBalance.equals(0);
-
-      // =====================================================
-      // ATOMIC PAYMENT STATE CHANGE
-      // =====================================================
-
-      const paymentUpdate =
-        await tx.payment.updateMany({
-          where: {
-            id: currentPayment.id,
-            status: { in: ['PENDING', 'FAILED', 'CANCELLED'] },
-          },
-          data: {
-            status: 'SUCCESS',
-            razorpayPaymentId:
-              data.razorpay_payment_id,
-            transactionId:
-              currentPayment.transactionId || data.razorpay_payment_id,
-            razorpaySignature:
-              data.razorpay_signature,
-            paidAt:  new Date(),
-            installmentType:bookingIsFullyPaid?"FULL_PAID":`PARTIAL_PAID|DUE${formatDateDMY(currentPayment?.nextPaymentDate)}`
-          },
-        });
-
-      // =====================================================
-      // CONCURRENCY PROTECTION
-      // =====================================================
-
-      if (paymentUpdate.count !== 1) {
-        throw ApiError.conflict(
-          'This payment has already been processed.'
-        );
-      }
-
-      // =====================================================
-      // UPDATE BOOKING
-      // =====================================================
-      const updatedPayment = await tx.payment.findUnique({
-        where: { id: currentPayment.id },
-      });
-
-      const newPaidAmount = new Prisma.Decimal(booking.paidAmount?.toString() || '0').add(paymentAmount);
-
-      const updatedBooking = await tx.booking.update({
-        where: {
-          id: booking.id,
-
-        },
-        data: {
-          paidAmount: newPaidAmount,
-          balanceAmount: finalBalance,
-          status: bookingIsFullyPaid ? 'CONFIRMED' : 'PENDING_PAYMENT',
-          paymentStatus:
-            bookingIsFullyPaid
-              ? 'PAID_FULL'
-              : 'PARTIALLY_PAID',
-        },
-      });
-
-      // =====================================================
-      // FIRST SUCCESSFUL PAYMENT → CONFIRM ALL STALLS
-      // =====================================================
-
-      if (
-        booking.paymentStatus === 'UNPAID' ||
-        booking.status === 'CANCELLED' ||
-        booking.status === 'EXPIRED' ||
-        booking.status === 'INITIATED' ||
-        booking.status === 'HELD'
-      ) {
-        const stallUpdate =
-          await tx.stall.updateMany({
-            where: {
-              id: {
-                in: stallIds,
-              },
-              status: {
-                in: [
-                  'AVAILABLE',
-                  'TEMPORARILY_HELD',
-                  'PAYMENT_PENDING',
-                  'BOOKING_IN_PROGRESS',
-                  'BLOCKED',
-                ],
-              },
-            },
-            data: {
-              status: 'BOOKED_CONFIRMED',
-              heldUntil: null,
-              heldByUserId: null,
-            },
-          });
-
-        if (stallUpdate.count !== stallIds.length) {
-          throw ApiError.conflict(
-            'One or more stalls could not be confirmed.'
-          );
-        }
-      }
-      
-      const receipt = await BookingsService.createReceipt(tx,booking,currentPayment,paymentAmount);
-
-      // Generate Official Tax Invoice ONLY when full payment is completed
-      const invoice = bookingIsFullyPaid
-        ? await BookingsService.createInvoice(tx, booking, currentPayment, grandTotal)
-        : null;
-      try {
-        await updateBookingPaymentReminder(
-          tx,
-          updatedBooking.id,
-          currentPayment.id,
-          bookingIsFullyPaid ? null : (currentPayment.nextPaymentDate || new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
-          updatedBooking.balanceAmount
-        );
-      } catch (reminderErr: any) {
-        console.warn('Payment reminder scheduling warning (non-fatal):', reminderErr?.message || reminderErr);
-      }
-
-      // Automatically cancel any other abandoned pending attempts for this booking
-      await tx.payment.updateMany({
-        where: {
-          bookingId: booking.id,
-          id: { not: currentPayment.id },
-          status: 'PENDING',
-        },
-        data: {
-          status: 'CANCELLED',
-          failureReason: 'Abandoned - payment completed via another attempt',
-        },
-      });
-      // =====================================================
-      // RESPONSE
-      // =====================================================
-
-      const response = {
-        success: true,
-
-        message: bookingIsFullyPaid
-          ? 'Payment successful. Booking confirmed.'
-          : 'Payment successful. Remaining balance is pending.',
-
-        data: {
-          paymentId:
-            currentPayment.id,
-
-          paymentReference:
-            currentPayment.paymentReference,
-
-          paymentStatus:
-            'SUCCESS',
-
-          bookingId:
-            booking.id,
-
-          bookingStatus:
-            bookingIsFullyPaid
-              ? 'CONFIRMED'
-              : 'PENDING_PAYMENT',
-
-          paidAmount:
-            paymentAmount,
-
-          balanceAmount:
-            finalBalance,
-
-          paidAt: new Date()
-        },
-      };
-
-      return {
-        response,
-        emailData: {
-          booking,
-          payment: updatedPayment,
-          paymentAmount,
-          finalBalance,
-          newPaidAmount,
-          isInitialPayment: booking.paymentStatus === 'UNPAID',
-          invoice: invoice,
-          receipt,
-        },
-      };
-    },
-    {
-      timeout: 10000,
     }
-  );
-
-  // OUT OF BAND SIDE-EFFECTS (AFTER DB TRANSACTION COMMITS)
- 
-if (result.emailData) {
-  const {
-    booking,
-    payment,
-    invoice,
-    receipt,
-    paymentAmount,
-    finalBalance,
-    newPaidAmount,
-    isInitialPayment,
-  } = result.emailData;
-
-  void PaymentNotificationService.sendPaymentEmails({
-    booking,
-    payment,
-    invoice,
-    receipt,
-    paymentAmount,
-    finalBalance,
-    newPaidAmount,
-    isInitialPayment,
-  });
-}
 
 
-  return result.response;
-}
-
-
-
-static async createBalancePaymentOrder(
-  bookingId: string,
-  user?: TokenPayload,
-  customAmount?: number,
-  nextDueDate?: string
-) {
-  // -----------------------------------------
-  // 1. Validate bookingId
-  // -----------------------------------------
-
-  if (!bookingId) {
-    throw ApiError.badRequest(
-      'Booking ID is required.'
-    );
+    return result.response;
   }
 
-  // -----------------------------------------
-  // 2. Find booking
-  // -----------------------------------------
 
-  const booking = await prisma.booking.findUnique({
-    where: {
-      id: bookingId,
-    },
 
-    include: {
-      company: true,
-      exhibition: true,
-      stalls: {
-        include: {
-          stall: true,
-        },
-      },
-    },
-  });
-
-  if (!booking) {
-    throw ApiError.notFound(
-      'Booking not found.'
-    );
-  }
-
-  const canManagePayments = [
-    'ADMIN',
-    'SUPERADMIN',
-    'STAFF',
-  ].includes(user?.role ?? '');
-
-  if (!user) {
-    throw ApiError.unauthorized('Authentication is required to create a balance payment order.');
-  }
-
-  if (!canManagePayments && booking.companyId !== user.companyId) {
-    throw ApiError.forbidden('You can only pay the balance for your own booking.');
-  }
-
-  // -----------------------------------------
-  // 3. Validate booking status
-  // -----------------------------------------
-  // Prevent submitting another cheque if one is ALREADY awaiting verification!
-  if (booking.status === BookingStatus.PENDING_CHEQUE_VERIFICATION) {
-    throw ApiError.conflict('A cheque is already pending verification for this booking. Please await clearance.');
-  }
-
-  if (booking.status === 'CANCELLED' || booking.status === 'EXPIRED') {
-    throw ApiError.badRequest(
-      `Balance payment is not allowed for booking with status ${booking.status}.`
-    );
-  }
-
-  if (
-    booking.status !== 'PENDING_PAYMENT' &&
-    booking.status !== 'CONFIRMED' &&
-    booking.status !== 'HELD' &&
-    booking.status !== 'INITIATED'
+  static async createBalancePaymentOrder(
+    bookingId: string,
+    user?: TokenPayload,
+    customAmount?: number,
+    nextDueDate?: string
   ) {
-    throw ApiError.badRequest(
-      `Balance payment is not allowed for booking with status ${booking.status}.`
-    );
-  }
+    // -----------------------------------------
+    // 1. Validate bookingId
+    // -----------------------------------------
 
-  // -----------------------------------------
-  // 4. Validate authoritative balance amount
-  // -----------------------------------------
-
-  const grandTotal = new Prisma.Decimal(booking.grandTotal.toString());
-  const paidAmount = new Prisma.Decimal(booking.paidAmount?.toString() || '0');
-  let balanceAmount = new Prisma.Decimal(booking.balanceAmount?.toString() || '0');
-
-  if (balanceAmount.lessThanOrEqualTo(0)) {
-    const calculatedBalance = grandTotal.minus(paidAmount);
-    if (calculatedBalance.greaterThan(0)) {
-      balanceAmount = calculatedBalance;
-    }
-  }
-
-  if (balanceAmount.lessThanOrEqualTo(0) || booking.paymentStatus === 'PAID_FULL') {
-    throw ApiError.badRequest(
-      'No balance amount is pending for this booking.'
-    );
-  }
-
-  // -----------------------------------------
-  // 5. Validate stalls
-  // -----------------------------------------
-
-  if (!booking.stalls.length) {
-    throw ApiError.badRequest(
-      'No stalls are associated with this booking.'
-    );
-  }
-
-  // Verify no stalls were booked by another confirmed booking
-  const stallIds = booking.stalls.map((s) => s.stallId);
-  const conflictingBooked = await prisma.bookingStall.findMany({
-    where: {
-      stallId: { in: stallIds },
-      bookingId: { not: booking.id },
-      booking: { status: 'CONFIRMED', isDeleted: false } as any,
-    },
-    include: { stall: true },
-  });
-
-  if (conflictingBooked.length > 0) {
-    const conflictStallNumbers = (conflictingBooked as any[])
-      .map((b) => b.stall?.stallNumber || b.stallId)
-      .join(', ');
-    throw ApiError.conflict(
-      `Stall(s) ${conflictStallNumbers} were confirmed for another client.`
-    );
-  }
-
-  const blockedStall = booking.stalls.find(
-    (item) => item.stall.status === 'BLOCKED'
-  );
-
-  if (blockedStall && !canManagePayments) {
-    throw ApiError.badRequest(
-      `Stall ${blockedStall.stall.stallNumber} is blocked and unavailable for balance payment.`
-    );
-  }
-
-  // -----------------------------------------
-  // 6. Determine Payable Amount & Partial Status
-  // -----------------------------------------
-
-  let payableAmount = balanceAmount;
-  if (customAmount !== undefined && customAmount !== null && !isNaN(customAmount)) {
-    const requested = new Prisma.Decimal(customAmount);
-    if (requested.lessThanOrEqualTo(0)) {
-      throw ApiError.badRequest('Payment amount must be greater than zero.');
-    }
-    if (requested.greaterThan(balanceAmount)) {
+    if (!bookingId) {
       throw ApiError.badRequest(
-        `Payment amount of ₹${requested.toNumber().toLocaleString('en-IN')} cannot exceed the remaining balance of ₹${balanceAmount.toNumber().toLocaleString('en-IN')}.`
+        'Booking ID is required.'
       );
     }
-    payableAmount = requested;
-  }
 
-  const isPartial = payableAmount.lessThan(balanceAmount);
+    // -----------------------------------------
+    // 2. Find booking
+    // -----------------------------------------
 
-  // -----------------------------------------
-  // 7. Create Razorpay Order
-  // -----------------------------------------
+    const booking = await prisma.booking.findUnique({
+      where: {
+        id: bookingId,
+      },
 
-  let razorpayOrder;
-
-  try {
-    razorpayOrder = await razorpay.orders.create({
-      amount: Math.round(payableAmount.mul(100).toNumber()),
-      currency: 'INR',
-      receipt: `BAL-${booking.bookingReference}`.substring(0, 40),
-      notes: {
-        bookingId: booking.id,
-        bookingReference: booking.bookingReference,
-        paymentType: isPartial ? 'PARTIAL_BALANCE' : 'BALANCE',
-        companyId: booking.companyId,
-        payerUserId: user.userId,
-        payerRole: user.role,
-        ...(nextDueDate ? { nextDueDate } : {}),
+      include: {
+        company: true,
+        exhibition: true,
+        stalls: {
+          include: {
+            stall: true,
+          },
+        },
       },
     });
-  } catch (error: any) {
-    console.error('Razorpay order creation failed:', error?.message || error);
-    throw ApiError.internal(
-      'Payment gateway is currently unavailable. Please try again later.'
+
+    if (!booking) {
+      throw ApiError.notFound(
+        'Booking not found.'
+      );
+    }
+
+    const canManagePayments = [
+      'ADMIN',
+      'SUPERADMIN',
+      'STAFF',
+    ].includes(user?.role ?? '');
+
+    if (!user) {
+      throw ApiError.unauthorized('Authentication is required to create a balance payment order.');
+    }
+
+    if (!canManagePayments && booking.companyId !== user.companyId) {
+      throw ApiError.forbidden('You can only pay the balance for your own booking.');
+    }
+
+    // -----------------------------------------
+    // 3. Validate booking status
+    // -----------------------------------------
+    // Prevent submitting another cheque if one is ALREADY awaiting verification!
+    if (booking.status === BookingStatus.PENDING_CHEQUE_VERIFICATION) {
+      throw ApiError.conflict('A cheque is already pending verification for this booking. Please await clearance.');
+    }
+
+    if (booking.status === 'CANCELLED' || booking.status === 'EXPIRED') {
+      throw ApiError.badRequest(
+        `Balance payment is not allowed for booking with status ${booking.status}.`
+      );
+    }
+
+    if (
+      booking.status !== 'PENDING_PAYMENT' &&
+      booking.status !== 'CONFIRMED' &&
+      booking.status !== 'HELD' &&
+      booking.status !== 'INITIATED'
+    ) {
+      throw ApiError.badRequest(
+        `Balance payment is not allowed for booking with status ${booking.status}.`
+      );
+    }
+
+    // -----------------------------------------
+    // 4. Validate authoritative balance amount
+    // -----------------------------------------
+
+    const grandTotal = new Prisma.Decimal(booking.grandTotal.toString());
+    const paidAmount = new Prisma.Decimal(booking.paidAmount?.toString() || '0');
+    let balanceAmount = new Prisma.Decimal(booking.balanceAmount?.toString() || '0');
+
+    if (balanceAmount.lessThanOrEqualTo(0)) {
+      const calculatedBalance = grandTotal.minus(paidAmount);
+      if (calculatedBalance.greaterThan(0)) {
+        balanceAmount = calculatedBalance;
+      }
+    }
+
+    if (balanceAmount.lessThanOrEqualTo(0) || booking.paymentStatus === 'PAID_FULL') {
+      throw ApiError.badRequest(
+        'No balance amount is pending for this booking.'
+      );
+    }
+
+    // -----------------------------------------
+    // 5. Validate stalls
+    // -----------------------------------------
+
+    if (!booking.stalls.length) {
+      throw ApiError.badRequest(
+        'No stalls are associated with this booking.'
+      );
+    }
+
+    // Verify no stalls were booked by another confirmed booking
+    const stallIds = booking.stalls.map((s) => s.stallId);
+    const conflictingBooked = await prisma.bookingStall.findMany({
+      where: {
+        stallId: { in: stallIds },
+        bookingId: { not: booking.id },
+        booking: { status: 'CONFIRMED', isDeleted: false } as any,
+      },
+      include: { stall: true },
+    });
+
+    if (conflictingBooked.length > 0) {
+      const conflictStallNumbers = (conflictingBooked as any[])
+        .map((b) => b.stall?.stallNumber || b.stallId)
+        .join(', ');
+      throw ApiError.conflict(
+        `Stall(s) ${conflictStallNumbers} were confirmed for another client.`
+      );
+    }
+
+    const blockedStall = booking.stalls.find(
+      (item) => item.stall.status === 'BLOCKED'
     );
-  }
 
-  // -----------------------------------------
-  // 8. Create Payment record
-  // -----------------------------------------
-  // Cancel any previous uncompleted pending balance payment attempts for this booking
-  await prisma.payment.updateMany({
-    where: {
+    if (blockedStall && !canManagePayments) {
+      throw ApiError.badRequest(
+        `Stall ${blockedStall.stall.stallNumber} is blocked and unavailable for balance payment.`
+      );
+    }
+
+    // -----------------------------------------
+    // 6. Determine Payable Amount & Partial Status
+    // -----------------------------------------
+
+    let payableAmount = balanceAmount;
+    if (customAmount !== undefined && customAmount !== null && !isNaN(customAmount)) {
+      const requested = new Prisma.Decimal(customAmount);
+      if (requested.lessThanOrEqualTo(0)) {
+        throw ApiError.badRequest('Payment amount must be greater than zero.');
+      }
+      if (requested.greaterThan(balanceAmount)) {
+        throw ApiError.badRequest(
+          `Payment amount of ₹${requested.toNumber().toLocaleString('en-IN')} cannot exceed the remaining balance of ₹${balanceAmount.toNumber().toLocaleString('en-IN')}.`
+        );
+      }
+      payableAmount = requested;
+    }
+
+    const isPartial = payableAmount.lessThan(balanceAmount);
+
+    // -----------------------------------------
+    // 7. Create Razorpay Order
+    // -----------------------------------------
+
+    let razorpayOrder;
+
+    try {
+      razorpayOrder = await razorpay.orders.create({
+        amount: Math.round(payableAmount.mul(100).toNumber()),
+        currency: 'INR',
+        receipt: `BAL-${booking.bookingReference}`.substring(0, 40),
+        notes: {
+          bookingId: booking.id,
+          bookingReference: booking.bookingReference,
+          paymentType: isPartial ? 'PARTIAL_BALANCE' : 'BALANCE',
+          companyId: booking.companyId,
+          payerUserId: user.userId,
+          payerRole: user.role,
+          ...(nextDueDate ? { nextDueDate } : {}),
+        },
+      });
+    } catch (error: any) {
+      console.error('Razorpay order creation failed:', error?.message || error);
+      throw ApiError.internal(
+        'Payment gateway is currently unavailable. Please try again later.'
+      );
+    }
+
+    // -----------------------------------------
+    // 8. Create Payment record
+    // -----------------------------------------
+    // Cancel any previous uncompleted pending balance payment attempts for this booking
+    await prisma.payment.updateMany({
+      where: {
+        bookingId: booking.id,
+        status: 'PENDING',
+      },
+      data: {
+        status: 'CANCELLED',
+        failureReason: 'Abandoned - superseded by new payment attempt',
+      },
+    });
+
+    const paymentReference = generateReference('PAY', 6);
+    const installmentTypeStr = isPartial
+      ? (nextDueDate ? `PARTIAL_BALANCE|DUE:${nextDueDate}` : 'PARTIAL_BALANCE')
+      : 'BALANCE';
+
+    const payment = await prisma.payment.create({
+      data: {
+        paymentReference,
+        bookingId: booking.id,
+        amount: payableAmount,
+        currency: 'INR',
+        status: 'PENDING',
+        provider: 'RAZORPAY',
+        paymentMode: PaymentMode.ONLINE_RAZORPAY,
+        razorpayOrderId: razorpayOrder.id,
+        installmentType: installmentTypeStr,
+        nextPaymentDate: isPartial
+          ? (nextDueDate ? new Date(`${nextDueDate}T00:00:00.000Z`) : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000))
+          : null,
+      },
+    });
+
+    // -----------------------------------------
+    // 9. Return Razorpay details
+    // -----------------------------------------
+
+    return {
       bookingId: booking.id,
-      status: 'PENDING',
-    },
-    data: {
-      status: 'CANCELLED',
-      failureReason: 'Abandoned - superseded by new payment attempt',
-    },
-  });
-
-  const paymentReference = generateReference('PAY', 6);
-  const installmentTypeStr = isPartial
-    ? (nextDueDate ? `PARTIAL_BALANCE|DUE:${nextDueDate}` : 'PARTIAL_BALANCE')
-    : 'BALANCE';
-
-  const payment = await prisma.payment.create({
-    data: {
-      paymentReference,
-      bookingId: booking.id,
-      amount: payableAmount,
-      currency: 'INR',
-      status: 'PENDING',
-      provider: 'RAZORPAY',
-      paymentMode:PaymentMode.ONLINE_RAZORPAY,
+      bookingReference: booking.bookingReference,
+      paymentId: payment.id,
       razorpayOrderId: razorpayOrder.id,
-      installmentType: installmentTypeStr,
-      nextPaymentDate: isPartial
-        ? (nextDueDate ? new Date(`${nextDueDate}T00:00:00.000Z`) : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000))
-        : null,
-    },
-  });
-
-  // -----------------------------------------
-  // 9. Return Razorpay details
-  // -----------------------------------------
-
-  return {
-    bookingId: booking.id,
-    bookingReference: booking.bookingReference,
-    paymentId: payment.id,
-    razorpayOrderId: razorpayOrder.id,
-    amount: razorpayOrder.amount,
-    currency: razorpayOrder.currency,
-    keyId: env.RAZORPAY_API_KEY,
-    razorpayKeyId: env.RAZORPAY_API_KEY,
-    balanceAmount,
-    payableAmount,
-    isPartial,
-    remainingAfterPayment: balanceAmount.minus(payableAmount),
-    nextDueDate: nextDueDate || null,
-  };
-}
+      amount: razorpayOrder.amount,
+      currency: razorpayOrder.currency,
+      keyId: env.RAZORPAY_API_KEY,
+      razorpayKeyId: env.RAZORPAY_API_KEY,
+      balanceAmount,
+      payableAmount,
+      isPartial,
+      remainingAfterPayment: balanceAmount.minus(payableAmount),
+      nextDueDate: nextDueDate || null,
+    };
+  }
 
   /**
    * Automatically marks abandoned/stale checkout attempts (> 30 minutes old) as CANCELLED.
@@ -1095,8 +1095,8 @@ static async createBalancePaymentOrder(
     const andConditions: any[] = [
       { isDeleted: false },
     ];
-  // 👇 ADD THIS: Scope payments strictly for Staff
-  // 👇 Scope payments strictly for Staff: only their own bookings
+    // 👇 ADD THIS: Scope payments strictly for Staff
+    // 👇 Scope payments strictly for Staff: only their own bookings
     if (options && typeof options === 'object' && options.staffUserId) {
       const { staffUserId } = options;
       andConditions.push({
@@ -1128,7 +1128,7 @@ static async createBalancePaymentOrder(
 
     // Filter by payment method (Cash / Online) — independent axis
     if (method && method !== 'ALL') {
-           if (method === 'CASH') {
+      if (method === 'CASH') {
         andConditions.push({
           OR: [
             { paymentMode: 'CASH' },
@@ -1151,7 +1151,7 @@ static async createBalancePaymentOrder(
             { provider: 'RAZORPAY' },
           ],
         });
-      } 
+      }
       else if (method === 'CHEQUE') {
         andConditions.push({
           OR: [
@@ -1192,6 +1192,7 @@ static async createBalancePaymentOrder(
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: {
           invoice: true,
+          receipt: true,
           booking: {
             include: {
               stalls: { include: { stall: true } },
@@ -1355,185 +1356,185 @@ static async createBalancePaymentOrder(
 
 
   static async cashPayment(input: {
-  bookingId: string;
-  amount: number;
-  nextDueDate?: string;
-  referenceNote?: string;
-  user: {
-    role: string;
-  };
-}) {
-  const { bookingId, amount, nextDueDate,referenceNote } = input;
+    bookingId: string;
+    amount: number;
+    nextDueDate?: string;
+    referenceNote?: string;
+    user: {
+      role: string;
+    };
+  }) {
+    const { bookingId, amount, nextDueDate, referenceNote } = input;
 
-  // 1. Validate amount
-  if (!Number.isFinite(amount) || amount <= 0) {
-    throw ApiError.badRequest(
-      'Cash payment amount must be greater than zero.'
-    );
-  }
-
-  // 2. Validate staff role
-  const allowedRoles = ['SUPERADMIN', 'ADMIN', 'STAFF'];
-
-  if (!allowedRoles.includes(input.user.role)) {
-    throw ApiError.forbidden(
-      'Only SuperAdmin, Admin, and Staff can record cash payments.'
-    );
-  }
-
-  // 3. Validate next due date format and actual date
-  let nextPaymentDate: Date | null = null;
-
-  if (nextDueDate !== undefined) {
-    const parsedDate = new Date(
-      `${nextDueDate}T00:00:00.000Z`
-    );
-
-    if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(nextDueDate) ||
-      Number.isNaN(parsedDate.getTime()) ||
-      parsedDate.toISOString().slice(0, 10) !== nextDueDate
-    ) {
+    // 1. Validate amount
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw ApiError.badRequest(
-        'Invalid next payment due date.'
+        'Cash payment amount must be greater than zero.'
       );
     }
-     nextPaymentDate = parsedDate;
-  }
 
-  // 4. Process cash payment inside a transaction
-  const result = await prisma.$transaction(
-    async (tx) => {
-      const booking = await tx.booking.findUnique({
-        where: { id: bookingId },
-        include: {
-          stalls: {
-            include: {
-              stall: true,
+    // 2. Validate staff role
+    const allowedRoles = ['SUPERADMIN', 'ADMIN', 'STAFF'];
+
+    if (!allowedRoles.includes(input.user.role)) {
+      throw ApiError.forbidden(
+        'Only SuperAdmin, Admin, and Staff can record cash payments.'
+      );
+    }
+
+    // 3. Validate next due date format and actual date
+    let nextPaymentDate: Date | null = null;
+
+    if (nextDueDate !== undefined) {
+      const parsedDate = new Date(
+        `${nextDueDate}T00:00:00.000Z`
+      );
+
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(nextDueDate) ||
+        Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.toISOString().slice(0, 10) !== nextDueDate
+      ) {
+        throw ApiError.badRequest(
+          'Invalid next payment due date.'
+        );
+      }
+      nextPaymentDate = parsedDate;
+    }
+
+    // 4. Process cash payment inside a transaction
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const booking = await tx.booking.findUnique({
+          where: { id: bookingId },
+          include: {
+            stalls: {
+              include: {
+                stall: true,
+              },
             },
           },
-        },
-      });
+        });
 
-      if (!booking) {
-        throw ApiError.notFound('Booking not found.');
-      }
+        if (!booking) {
+          throw ApiError.notFound('Booking not found.');
+        }
 
-      // 5. Validate booking status
-      if (
-        booking.status === 'CANCELLED' ||
-        booking.status === 'EXPIRED'
-      ) {
-        throw ApiError.badRequest(
-          `Cannot record payment for a ${booking.status.toLowerCase()} booking.`
-        );
-      }
+        // 5. Validate booking status
+        if (
+          booking.status === 'CANCELLED' ||
+          booking.status === 'EXPIRED'
+        ) {
+          throw ApiError.badRequest(
+            `Cannot record payment for a ${booking.status.toLowerCase()} booking.`
+          );
+        }
         // Prevent submitting another cheque if one is ALREADY awaiting verification!
-      if (booking.status === BookingStatus.PENDING_CHEQUE_VERIFICATION) {
-         throw ApiError.conflict('A cheque is already pending verification for this booking. Please await clearance.');
-       }
+        if (booking.status === BookingStatus.PENDING_CHEQUE_VERIFICATION) {
+          throw ApiError.conflict('A cheque is already pending verification for this booking. Please await clearance.');
+        }
 
-     if (booking.status !== 'PENDING_PAYMENT') {
-        throw ApiError.badRequest(
-          'Balance payment is allowed only for bookings with PENDING_PAYMENT status.'
-        );
-      }
+        if (booking.status !== 'PENDING_PAYMENT') {
+          throw ApiError.badRequest(
+            'Balance payment is allowed only for bookings with PENDING_PAYMENT status.'
+          );
+        }
 
-      if (booking.stalls.length === 0) {
-        throw ApiError.badRequest(
-          'No stalls are associated with this booking.'
-        );
-      }
+        if (booking.stalls.length === 0) {
+          throw ApiError.badRequest(
+            'No stalls are associated with this booking.'
+          );
+        }
 
-      // 6. Calculate the current balance
-      const paidAmount = Number(booking.paidAmount);
-      const remainingBalance = Number(booking.balanceAmount);
+        // 6. Calculate the current balance
+        const paidAmount = Number(booking.paidAmount);
+        const remainingBalance = Number(booking.balanceAmount);
 
-      if (remainingBalance <= 0) {
-        throw ApiError.badRequest(
-          'This booking has no remaining balance.'
-        );
-      }
+        if (remainingBalance <= 0) {
+          throw ApiError.badRequest(
+            'This booking has no remaining balance.'
+          );
+        }
 
-      // Work in paise to avoid floating-point comparison issues.
-      const amountInPaise = Math.round(amount * 100);
-      const balanceInPaise = Math.round(remainingBalance * 100);
+        // Work in paise to avoid floating-point comparison issues.
+        const amountInPaise = Math.round(amount * 100);
+        const balanceInPaise = Math.round(remainingBalance * 100);
 
-      if (
-        !Number.isSafeInteger(amountInPaise) ||
-        amountInPaise <= 0
-      ) {
-        throw ApiError.badRequest(
-          'Invalid cash payment amount.'
-        );
-      }
+        if (
+          !Number.isSafeInteger(amountInPaise) ||
+          amountInPaise <= 0
+        ) {
+          throw ApiError.badRequest(
+            'Invalid cash payment amount.'
+          );
+        }
 
-      if (amountInPaise > balanceInPaise) {
-        throw ApiError.badRequest(
-          `Cash amount cannot exceed the remaining balance of ₹${remainingBalance.toFixed(2)}.`
-        );
-      }
+        if (amountInPaise > balanceInPaise) {
+          throw ApiError.badRequest(
+            `Cash amount cannot exceed the remaining balance of ₹${remainingBalance.toFixed(2)}.`
+          );
+        }
 
-      // 7. Calculate the updated payment totals
-      const newPaidAmount = (Math.round(paidAmount * 100) + amountInPaise) / 100;
+        // 7. Calculate the updated payment totals
+        const newPaidAmount = (Math.round(paidAmount * 100) + amountInPaise) / 100;
 
-      const newBalanceAmount =(balanceInPaise - amountInPaise) / 100;
+        const newBalanceAmount = (balanceInPaise - amountInPaise) / 100;
 
-      const isFullyPaid = newBalanceAmount === 0;
+        const isFullyPaid = newBalanceAmount === 0;
 
-      const isPartial = !isFullyPaid;
-      const installmentTypeStr = isPartial
-    ? (nextDueDate ? `PARTIAL_BALANCE|DUE:${formatDateDMY(nextDueDate)}` : 'PARTIAL_BALANCE')
-    : 'FULL_PAID';
-      // 10. Create a successful cash payment record
-      const payment = await tx.payment.create({
-        data: {
-          paymentReference: generateReference('PAY', 6),
-          bookingId: booking.id,
-          amount,
-          currency: 'INR',
-          status: PaymentStatus.SUCCESS,
-          provider: 'OFFLINE_ADMIN',
-          paymentMode:PaymentMode.CASH,
-          paymentMethod:'DIRECT_ADMIN',
-          installmentType: installmentTypeStr,
-          nextPaymentDate: isFullyPaid
-            ? null
-            : nextPaymentDate,
-          paidAt: new Date(),
-          referenceNote: referenceNote || null,
-        },
+        const isPartial = !isFullyPaid;
+        const installmentTypeStr = isPartial
+          ? (nextDueDate ? `PARTIAL_BALANCE|DUE:${formatDateDMY(nextDueDate)}` : 'PARTIAL_BALANCE')
+          : 'FULL_PAID';
+        // 10. Create a successful cash payment record
+        const payment = await tx.payment.create({
+          data: {
+            paymentReference: generateReference('PAY', 6),
+            bookingId: booking.id,
+            amount,
+            currency: 'INR',
+            status: PaymentStatus.SUCCESS,
+            provider: 'OFFLINE_ADMIN',
+            paymentMode: PaymentMode.CASH,
+            paymentMethod: 'DIRECT_ADMIN',
+            installmentType: installmentTypeStr,
+            nextPaymentDate: isFullyPaid
+              ? null
+              : nextPaymentDate,
+            paidAt: new Date(),
+            referenceNote: referenceNote || null,
+          },
 
-      });
+        });
 
-      // 11. Update booking totals and status
-     // 11. Update booking totals and status
-          const updatedBooking = await tx.booking.update({
-              where: {
-                id: booking.id,
-              },
-            data: {
-              paidAmount: newPaidAmount,
-              balanceAmount: newBalanceAmount,
-              paymentStatus: isFullyPaid
-                ? 'PAID_FULL'
-                : 'PARTIALLY_PAID',
-              status: isFullyPaid
-                ? 'CONFIRMED'
-                : 'PENDING_PAYMENT',
-              expiresAt: isFullyPaid
-                ? null
-                : booking.expiresAt,
-            },
+        // 11. Update booking totals and status
+        // 11. Update booking totals and status
+        const updatedBooking = await tx.booking.update({
+          where: {
+            id: booking.id,
+          },
+          data: {
+            paidAmount: newPaidAmount,
+            balanceAmount: newBalanceAmount,
+            paymentStatus: isFullyPaid
+              ? 'PAID_FULL'
+              : 'PARTIALLY_PAID',
+            status: isFullyPaid
+              ? 'CONFIRMED'
+              : 'PENDING_PAYMENT',
+            expiresAt: isFullyPaid
+              ? null
+              : booking.expiresAt,
+          },
+          include: {
+            stalls: {
               include: {
-                stalls: {
-                  include: {
-                    stall: true,
-                  },
-                },
-              exhibition: true,
-             company: true,
-             user: {
+                stall: true,
+              },
+            },
+            exhibition: true,
+            company: true,
+            user: {
               select: {
                 id: true,
                 name: true,
@@ -1541,32 +1542,32 @@ static async createBalancePaymentOrder(
                 role: true,
               },
             },
-              },
-            });
+          },
+        });
 
         // 11. Create Receipt for this payment
 
-          const receipt = await BookingsService.createReceipt(
+        const receipt = await BookingsService.createReceipt(
 
-            tx,
+          tx,
 
-            booking,
+          booking,
 
-            payment,
+          payment,
 
-            new Prisma.Decimal(amount)
+          new Prisma.Decimal(amount)
 
-          );
-        
+        );
+
         // 12. Create Official Tax Invoice ONLY when full payment is completed
-          const invoice = isFullyPaid
-            ? await BookingsService.createInvoice(
-                tx,
-                updatedBooking,
-                payment,
-                new Prisma.Decimal(updatedBooking.grandTotal.toString())
-              )
-            : null;
+        const invoice = isFullyPaid
+          ? await BookingsService.createInvoice(
+            tx,
+            updatedBooking,
+            payment,
+            new Prisma.Decimal(updatedBooking.grandTotal.toString())
+          )
+          : null;
 
         // 13. Schedule or cancel payment reminders
         await updateBookingPaymentReminder(
@@ -1577,81 +1578,81 @@ static async createBalancePaymentOrder(
           updatedBooking.balanceAmount
         );
 
-       return {
-              payment,
-              booking: updatedBooking,
-              invoice,
-              receipt,
-              isFullyPaid,
-              emailData: {
-              booking: updatedBooking,
-              payment,
-              invoice,
-              receipt,
+        return {
+          payment,
+          booking: updatedBooking,
+          invoice,
+          receipt,
+          isFullyPaid,
+          emailData: {
+            booking: updatedBooking,
+            payment,
+            invoice,
+            receipt,
 
-              // Amount received in this transaction only
-              paymentAmount: new Prisma.Decimal(amount),
+            // Amount received in this transaction only
+            paymentAmount: new Prisma.Decimal(amount),
 
-              // Remaining balance after this payment
-              finalBalance: new Prisma.Decimal(newBalanceAmount),
+            // Remaining balance after this payment
+            finalBalance: new Prisma.Decimal(newBalanceAmount),
 
-              // Cumulative amount paid after this payment
-              newPaidAmount: new Prisma.Decimal(newPaidAmount),
+            // Cumulative amount paid after this payment
+            newPaidAmount: new Prisma.Decimal(newPaidAmount),
 
-              // Check the booking's payment status before this transaction
-              isInitialPayment: false,
-            },
-                        };
-                },
-            {
-              timeout: 10000,
-              isolationLevel: 'Serializable',
-            }
-          );
-          
-// Send email/WhatsApp notifications after transaction commit
-  // Send email notification after transaction commit
-  if (result.emailData) {
-     void PaymentNotificationService
-     .sendPaymentEmails(result.emailData)
-     .catch((err: unknown) => {
-      console.error('Cash payment email failed:', err);
-    });
-}
+            // Check the booking's payment status before this transaction
+            isInitialPayment: false,
+          },
+        };
+      },
+      {
+        timeout: 10000,
+        isolationLevel: 'Serializable',
+      }
+    );
 
-  // 14. Return the result after the transaction commits
-  return {
-    success: true,
-    message: result.isFullyPaid
-      ? 'Cash payment recorded successfully. Booking is fully paid and confirmed.'
-      : 'Partial cash payment recorded successfully. Remaining balance is pending.',
-    data: {
-      paymentId: result.payment.id,
-      paymentReference: result.payment.paymentReference,
-      paymentMethod: result.payment.paymentMethod,
-      paymentStatus: result.payment.status,
-      paidThisTransaction: Number(result.payment.amount),
-      totalPaidAmount: Number(result.booking.paidAmount),
-      balanceAmount: Number(result.booking.balanceAmount),
-      bookingId: result.booking.id,
-      bookingStatus: result.booking.status,
-      bookingPaymentStatus: result.booking.paymentStatus,
-      nextPaymentDate:
-        result.payment.nextPaymentDate,
-      paidAt: result.payment.paidAt,
-    },
-  };
-}
+    // Send email/WhatsApp notifications after transaction commit
+    // Send email notification after transaction commit
+    if (result.emailData) {
+      void PaymentNotificationService
+        .sendPaymentEmails(result.emailData)
+        .catch((err: unknown) => {
+          console.error('Cash payment email failed:', err);
+        });
+    }
+
+    // 14. Return the result after the transaction commits
+    return {
+      success: true,
+      message: result.isFullyPaid
+        ? 'Cash payment recorded successfully. Booking is fully paid and confirmed.'
+        : 'Partial cash payment recorded successfully. Remaining balance is pending.',
+      data: {
+        paymentId: result.payment.id,
+        paymentReference: result.payment.paymentReference,
+        paymentMethod: result.payment.paymentMethod,
+        paymentStatus: result.payment.status,
+        paidThisTransaction: Number(result.payment.amount),
+        totalPaidAmount: Number(result.booking.paidAmount),
+        balanceAmount: Number(result.booking.balanceAmount),
+        bookingId: result.booking.id,
+        bookingStatus: result.booking.status,
+        bookingPaymentStatus: result.booking.paymentStatus,
+        nextPaymentDate:
+          result.payment.nextPaymentDate,
+        paidAt: result.payment.paidAt,
+      },
+    };
+  }
 
   /**
    * SuperAdmin Cheque Verification & Rejection Processing
    */
-    /**
-   * SuperAdmin Cheque Verification & Rejection Processing
-   */
-    /**
-   * SuperAdmin Cheque Verification & Rejection Processing
-   */
+  /**
+ * SuperAdmin Cheque Verification & Rejection Processing
+ */
+  /**
+ * SuperAdmin Cheque Verification & Rejection Processing
+ */
   static async verifyChequePayment(input: {
     paymentId: string;
     status: 'CHEQUE_VERIFIED' | 'CHEQUE_REJECTED';
@@ -1663,7 +1664,7 @@ static async createBalancePaymentOrder(
   }) {
     const { paymentId, status, rejectionReason, user } = input;
 
-       // 1. Role validation - SuperAdmin & Admin
+    // 1. Role validation - SuperAdmin & Admin
     if (user.role !== 'SUPERADMIN' && user.role !== 'ADMIN') {
       throw ApiError.forbidden('Only SuperAdmin or Admin can verify or reject cheque payments.');
     }
@@ -1752,10 +1753,10 @@ static async createBalancePaymentOrder(
                 expiresAt: null,
               },
               include: {
-              stalls: { include: { stall: true } },
-              company: { include: { users: true } },
-              exhibition: true,
-            },
+                stalls: { include: { stall: true } },
+                company: { include: { users: true } },
+                exhibition: true,
+              },
             });
 
             const stallIds = booking.stalls.map((bs) => bs.stallId);
@@ -1813,7 +1814,7 @@ static async createBalancePaymentOrder(
         const newPaidAmount = (currentPaidInPaise + chequeAmountInPaise) / 100;
         const newBalanceAmount = Math.max(0, (grandTotalInPaise - (currentPaidInPaise + chequeAmountInPaise)) / 100);
         const isFullyPaid = newBalanceAmount === 0;
-        
+
         // 1. Update Payment to SUCCESS
         const successPayment = await tx.payment.update({
           where: { id: payment.id },
@@ -1821,7 +1822,7 @@ static async createBalancePaymentOrder(
             status: PaymentStatus.SUCCESS,
             paidAt: new Date(),
             referenceNote: 'Verified by SuperAdmin',
-            installmentType:isFullyPaid ? "FULL_PAID":`PARTIAL_PAID|DUE ${formatDateDMY(payment.nextPaymentDate)}`
+            installmentType: isFullyPaid ? "FULL_PAID" : `PARTIAL_PAID|DUE ${formatDateDMY(payment.nextPaymentDate)}`
           },
         });
 
@@ -1860,14 +1861,14 @@ static async createBalancePaymentOrder(
         // 3. Generate Official Tax Invoice ONLY when full payment is completed
         const invoice = isFullyPaid
           ? await BookingsService.createInvoice(
-              tx,
-              confirmedBooking,
-              successPayment,
-              new Prisma.Decimal(confirmedBooking.grandTotal.toString())
-            )
+            tx,
+            confirmedBooking,
+            successPayment,
+            new Prisma.Decimal(confirmedBooking.grandTotal.toString())
+          )
           : null;
 
-         if (isFullyPaid) {
+        if (isFullyPaid) {
           //  Balance is 0: Cancel all active PENDING reminders for this booking
           await tx.paymentReminder.updateMany({
             where: {
@@ -1905,8 +1906,8 @@ static async createBalancePaymentOrder(
       }
     );
 
-    
-       // Send email notifications asynchronously after transaction commits
+
+    // Send email notifications asynchronously after transaction commits
     if (result.isApproval && result.emailData) {
       setImmediate(() => {
         void PaymentNotificationService.sendPaymentEmails(result.emailData).catch((err) => {
@@ -1920,7 +1921,7 @@ static async createBalancePaymentOrder(
           booking: result.booking,
           payment: result.payment,
           invoice: null, // No invoice for rejected cheque
-          receipt:null,
+          receipt: null,
           paymentAmount: new Prisma.Decimal(result.payment.amount),
           finalBalance: new Prisma.Decimal(result.booking.balanceAmount),
           isRejectedCheque: true,
@@ -1955,11 +1956,11 @@ static async createBalancePaymentOrder(
     };
   }
 
-    /**
-   * Admin / Staff records an offline Cheque payment for remaining balance.
-   * Booking transitions to PENDING_CHEQUE_VERIFICATION.
-   * Payment record is set to PENDING awaiting SuperAdmin clearance.
-   */
+  /**
+ * Admin / Staff records an offline Cheque payment for remaining balance.
+ * Booking transitions to PENDING_CHEQUE_VERIFICATION.
+ * Payment record is set to PENDING awaiting SuperAdmin clearance.
+ */
   static async recordBalanceChequePayment(input: {
     bookingId: string;
     amount: number;
@@ -1968,14 +1969,14 @@ static async createBalancePaymentOrder(
     chequeDate: string;
     referenceNote?: string;
     nextDueDate?: string;
-    paymentType?:string
+    paymentType?: string
     user: {
       userId?: string;
       role: string;
-      spcode?: string|null;
+      spcode?: string | null;
     };
   }) {
-    const { bookingId, amount, chequeNumber, bankName, chequeDate, referenceNote, nextDueDate, user ,paymentType} = input;
+    const { bookingId, amount, chequeNumber, bankName, chequeDate, referenceNote, nextDueDate, user, paymentType } = input;
 
     // 1. Role Authorization
     const allowedRoles = ['SUPERADMIN', 'ADMIN', 'STAFF'];
@@ -1991,7 +1992,7 @@ static async createBalancePaymentOrder(
           include: {
             stalls: { include: { stall: true } },
             company: true,
-            exhibition:true
+            exhibition: true
           },
         });
 
@@ -2027,9 +2028,9 @@ static async createBalancePaymentOrder(
           ? (await tx.user.findUnique({ where: { id: user.userId }, select: { spcode: true } }))?.spcode
           : null);
         const attributionTag = userSpcode ? ` [${userSpcode}]` : user.userId ? ` [ID:${user.userId.slice(-6)}]` : '';
-        const paymentProvider = user.role === 'STAFF' ? 'OFFLINE_STAFF' : 'OFFLINE_ADMIN';       
+        const paymentProvider = user.role === 'STAFF' ? 'OFFLINE_STAFF' : 'OFFLINE_ADMIN';
 
-    const isPartialPayment = paymentType?.toUpperCase() === "PARTIAL";
+        const isPartialPayment = paymentType?.toUpperCase() === "PARTIAL";
 
         // 4. Create PENDING Cheque Payment Record
         const payment = await tx.payment.create({
@@ -2060,14 +2061,14 @@ static async createBalancePaymentOrder(
           },
         });
         //  If the user selects the full payment option for a cheque transaction, the booking balance will be equal to the grand total. In that case, we should not create a payment reminder. We only need to create a payment reminder when the user selects the partial payment option.
-       if(isPartialPayment){ 
-         try {
+        if (isPartialPayment) {
+          try {
             await updateBookingPaymentReminder(
               tx,
               updatedBooking.id,
               payment.id,
-             (payment.nextPaymentDate ??
-                    new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
+              (payment.nextPaymentDate ??
+                new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
               booking.balanceAmount
             );
           } catch (reminderErr: unknown) {
@@ -2081,16 +2082,16 @@ static async createBalancePaymentOrder(
               message
             );
           }
-       }
+        }
 
         return {
           payment,
           booking: updatedBooking,
-           emailData: {
+          emailData: {
             booking: { ...updatedBooking, stalls: booking.stalls, company: booking.company, exhibition: booking.exhibition },
             payment,
             invoice: null, // clearance aagura varaikkum invoice illa
-            receipt:null,
+            receipt: null,
             paymentAmount: new Prisma.Decimal(amount),
             finalBalance: new Prisma.Decimal(booking.balanceAmount),
             isInitialPayment: false, // It's balance payment!
@@ -2103,7 +2104,7 @@ static async createBalancePaymentOrder(
       }
     );
 
-      if (result.emailData) {
+    if (result.emailData) {
       setImmediate(() => {
         void PaymentNotificationService.sendPaymentEmails(result.emailData).catch((err) => {
           console.error('Balance cheque pending email failed:', err);

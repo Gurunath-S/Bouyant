@@ -1961,8 +1961,12 @@ static async createBooking(
           stalls: { include: { stall: true } },
           exhibition: true,
           company: true,
-          payments: true,
+          payments: {
+            orderBy: { createdAt: 'asc' },
+            include: { receipt: true, invoice: true },
+          },
           invoices: true,
+          receipts: { orderBy: { createdAt: 'desc' } },
         },
       });
     }
@@ -1993,8 +1997,12 @@ static async createBooking(
           stalls: { include: { stall: true } },
           exhibition: true,
           company: true,
-          payments: true,
+          payments: {
+            orderBy: { createdAt: 'asc' },
+            include: { receipt: true, invoice: true },
+          },
           invoices: true,
+          receipts: { orderBy: { createdAt: 'desc' } },
         },
       });
     }
@@ -2014,8 +2022,10 @@ static async createBooking(
         company: true,
         payments: {
           orderBy: { createdAt: 'asc' },
+          include: { receipt: true, invoice: true },
         },
         invoices: true,
+        receipts: { orderBy: { createdAt: 'desc' } },
         bookedByUser: {
           select: { id: true, name: true, email: true, role: true, spcode: true },
         },
@@ -2035,8 +2045,10 @@ static async createBooking(
         company: true,
         payments: {
           orderBy: { createdAt: 'asc' },
+          include: { receipt: true, invoice: true },
         },
         invoices: true,
+        receipts: { orderBy: { createdAt: 'desc' } },
         bookedByUser: {
           select: { id: true, name: true, email: true, role: true, spcode: true },
         },
@@ -2155,6 +2167,14 @@ static async createBooking(
                 invoiceNumber: true,
                 grandTotal: true,
                 status: true,
+                createdAt: true,
+              },
+            },
+            receipt: {
+              select: {
+                id: true,
+                receiptNumber: true,
+                grandTotal: true,
                 createdAt: true,
               },
             },
@@ -2491,6 +2511,14 @@ static async createBooking(
                   invoiceNumber: true,
                   grandTotal: true,
                   status: true,
+                  createdAt: true,
+                },
+              },
+              receipt: {
+                select: {
+                  id: true,
+                  receiptNumber: true,
+                  grandTotal: true,
                   createdAt: true,
                 },
               },

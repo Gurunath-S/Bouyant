@@ -13,10 +13,20 @@ export class ReceiptService{
     throw ApiError.badRequest("Receipt ID is required.");
   }
 
-  // 2. Fetch only the existing receipt
-  const receipt = await prisma.receipt.findUnique({
+  // 2. Fetch existing receipt by receipt ID, payment ID, payment reference, or receipt number
+  const trimmedId = receiptId.trim();
+  const parsedNum = /^\d+$/.test(trimmedId) ? Number(trimmedId) : NaN;
+  const isValidReceiptNum =
+    Number.isSafeInteger(parsedNum) && parsedNum > 0 && parsedNum <= 2147483647;
+
+  const receipt = await prisma.receipt.findFirst({
     where: {
-      id: receiptId,
+      OR: [
+        { id: trimmedId },
+        { paymentId: trimmedId },
+        { payment: { paymentReference: trimmedId } },
+        ...(isValidReceiptNum ? [{ receiptNumber: parsedNum }] : []),
+      ],
     },
     include: {
       booking: {
