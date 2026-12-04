@@ -19,6 +19,17 @@ function normalizeCountry(country?: string | null): string {
   return trimmed;
 }
 
+function normalizeStallSpaceType(val: unknown): 'BARE' | 'SHELL' | null | undefined {
+  if (val === undefined) return undefined;
+  if (val === null) return null;
+  if (typeof val === 'string') {
+    const upper = val.trim().toUpperCase();
+    if (upper === 'BARE' || upper === 'SHELL') return upper;
+    if (upper === '') return null;
+  }
+  return null;
+}
+
 export class CompaniesService {
 
   static async verifyGst(gstNumber: string, edition?: string, eventCode?: string, spcode?: string, year?: string) {
@@ -628,6 +639,7 @@ export class CompaniesService {
                 industry: input.industry?.trim() || anyInput.category?.trim() || 'General Exhibitor',
                 website: input.website,
                 remarks: input.remarks || 'Not Provided',
+                stallSpaceType: normalizeStallSpaceType(input.stallSpaceType) ?? null,
                 companyCode: nextCompanyCode,
                 regNo,
                 spcode,
@@ -638,6 +650,12 @@ export class CompaniesService {
             const updateData: any = {};
             if (input.tanNumber !== undefined && effectiveTan !== company.tanNumber) {
               updateData.tanNumber = effectiveTan;
+            }
+            if (input.stallSpaceType !== undefined) {
+              const normalizedSpace = normalizeStallSpaceType(input.stallSpaceType) ?? null;
+              if (normalizedSpace !== company.stallSpaceType) {
+                updateData.stallSpaceType = normalizedSpace;
+              }
             }
             if (isExplicitEdit) {
               if (input.address && input.address !== company.address) {
@@ -914,6 +932,9 @@ export class CompaniesService {
     }
     if (input.remarks !== undefined) {
       updateData.remarks = typeof input.remarks === 'string' && input.remarks.trim() !== '' ? input.remarks.trim() : null;
+    }
+    if (input.stallSpaceType !== undefined) {
+      updateData.stallSpaceType = normalizeStallSpaceType(input.stallSpaceType) ?? null;
     }
     if (input.spcode !== undefined && typeof input.spcode === 'string' && input.spcode.trim() !== '') {
       updateData.spcode = input.spcode.trim();
