@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { formatDisplayDate, formatDisplayDateTime } from '../../../utils/date';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { ContractFormModal } from './ContractFormModal';
+import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
 import { buildContractDataFromBooking } from './contractUtils';
 import { useAuthStore } from '../../../stores/authStore';
 import {
@@ -23,9 +24,14 @@ import {
   Clock,
   ShieldCheck,
   Download,
+  Eye,
   Receipt,
 } from 'lucide-react';
-import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  getPaymentReceiptTarget,
+} from '../../../utils/downloadInvoicePdf';
 import { getStallAreaSqMt, formatStallArea } from '../../../utils/stallArea';
 
 interface BookingDetailModalProps {
@@ -45,6 +51,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
   const isAdminOrStaff = Boolean(user && ['SUPERADMIN', 'ADMIN', 'STAFF'].includes(user.role));
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showContractModal, setShowContractModal] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
   const [activeBooking, setActiveBooking] = useState<Booking | null>(booking);
 
   useEffect(() => {
@@ -371,23 +378,41 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                               </span>
                               <span className="text-[10px] text-slate-400 ml-1">INR</span>
                             </div>
-                            {isSuccess && isFullyPaid && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  downloadInvoicePdf(
-                                    p.invoice?.id || p.id,
-                                    `Invoice-${p.invoice?.invoiceNumber || p.paymentReference || p.id}.pdf`
-                                  );
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors shadow-xs"
-                                title="Download official tax invoice / bill for this specific payment"
-                              >
-                                <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                                <span>Bill PDF</span>
-                              </button>
-                            )}
+                            {isSuccess && (() => {
+                              const receiptTarget = getPaymentReceiptTarget(p);
+                              if (!receiptTarget) return null;
+                              return (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setViewingReceipt(receiptTarget);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded transition-colors shadow-xs"
+                                    title="View payment bill / receipt PDF"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                                    <span>View Bill</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      downloadReceiptPdf(
+                                        p,
+                                        `Receipt-${receiptTarget.label || p.paymentReference || p.id}.pdf`
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors shadow-xs"
+                                    title="Download payment bill / receipt PDF"
+                                  >
+                                    <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                                    <span>Bill PDF</span>
+                                  </button>
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -535,6 +560,14 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
           defaultRecipientEmail={currentBooking.contactEmail || currentBooking.company?.email || ''}
         />
       )}
+
+      <InvoicePdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        invoiceNumber={viewingReceipt?.label}
+        documentType="RECEIPT"
+      />
     </Modal>
   );
 };

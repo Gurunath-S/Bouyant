@@ -8,7 +8,12 @@ import { Button } from '../../../components/ui/Button';
 import { BackButton } from '../../../components/ui/BackButton';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { BookingDetailModal } from '../components/BookingDetailModal';
-import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  getLatestBookingReceiptTarget,
+} from '../../../utils/downloadInvoicePdf';
 import { TablePagination } from '../../../components/ui/TablePagination';
 import { formatDisplayDate, formatDisplayTime } from '../../../utils/date';
 
@@ -23,6 +28,7 @@ export const MyBookingsPage: React.FC = () => {
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedDetailBooking, setSelectedDetailBooking] = useState<Booking | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
 
   async function fetchBookings() {
     try {
@@ -184,50 +190,83 @@ export const MyBookingsPage: React.FC = () => {
                             Pay Remaining (₹{balanceDue.toLocaleString()})
                           </Button>
                         )}
-                        {paidAmount > 0 && balanceDue <= 0 && (b.paymentStatus === 'PAID' || (b.paymentStatus as string) === 'PAID_FULL') ? (
-                          b.invoice ? (
-                            <div className="flex items-center gap-1.5">
-                              <Link to={`/invoices/${b.invoice.id}`}>
-                                <Button variant="outline" size="sm" leftIcon={<FileText className="w-3.5 h-3.5" />}>
-                                  View
-                                </Button>
-                              </Link>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                leftIcon={<Download className="w-3.5 h-3.5" />}
-                                onClick={() => {
-                                  const sp = (b.payments || []).filter((p: any) => p.status === 'SUCCESS');
-                                  const latest = sp[sp.length - 1];
-                                  downloadInvoicePdf(latest?.invoice?.id || latest?.id || b.invoice?.id || b.id, b.bookingReference);
-                                }}
-                                title="Download Tax Invoice Bill (PDF)"
-                              >
-                                Bill PDF
-                              </Button>
+                        {(() => {
+                          const receiptTarget = paidAmount > 0 ? getLatestBookingReceiptTarget(b) : null;
+                          const isSettled =
+                            paidAmount > 0 &&
+                            balanceDue <= 0 &&
+                            (b.paymentStatus === 'PAID' || (b.paymentStatus as string) === 'PAID_FULL');
+
+                          if (paidAmount <= 0) {
+                            return <span className="text-[11px] text-slate-400 italic">No Payment</span>;
+                          }
+
+                          return (
+                            <div className="flex flex-wrap items-center justify-center gap-1.5">
+                              {receiptTarget && (
+                                <>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    leftIcon={<Eye className="w-3.5 h-3.5 text-purple-600" />}
+                                    onClick={() => setViewingReceipt(receiptTarget)}
+                                    title="View latest Payment Bill / Receipt PDF"
+                                  >
+                                    View Bill
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    leftIcon={<Download className="w-3.5 h-3.5 text-blue-600" />}
+                                    onClick={() => {
+                                      const sp = (b.payments || []).filter((p: any) => p.status === 'SUCCESS');
+                                      const latest = sp[sp.length - 1];
+                                      downloadReceiptPdf(
+                                        latest || receiptTarget.id,
+                                        `Receipt-${receiptTarget.label || b.bookingReference}.pdf`
+                                      );
+                                    }}
+                                    title="Download Payment Bill / Receipt (PDF)"
+                                  >
+                                    Bill PDF
+                                  </Button>
+                                </>
+                              )}
+
+                              {isSettled ? (
+                                <>
+                                  {b.invoice && (
+                                    <Link to={`/invoices/${b.invoice.id}`}>
+                                      <Button variant="outline" size="sm" leftIcon={<FileText className="w-3.5 h-3.5" />}>
+                                        View Invoice
+                                      </Button>
+                                    </Link>
+                                  )}
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    leftIcon={<Download className="w-3.5 h-3.5" />}
+                                    onClick={() => {
+                                      const sp = (b.payments || []).filter((p: any) => p.status === 'SUCCESS');
+                                      const latest = sp[sp.length - 1];
+                                      downloadInvoicePdf(
+                                        latest?.invoice?.id || latest?.id || b.invoice?.id || b.id,
+                                        b.bookingReference
+                                      );
+                                    }}
+                                    title="Download Official Tax Invoice (PDF)"
+                                  >
+                                    Invoice PDF
+                                  </Button>
+                                </>
+                              ) : (
+                                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold italic">
+                                  Invoice on Full Pay
+                                </span>
+                              )}
                             </div>
-                          ) : (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              leftIcon={<Download className="w-3.5 h-3.5" />}
-                              onClick={() => {
-                                const sp = (b.payments || []).filter((p: any) => p.status === 'SUCCESS');
-                                const latest = sp[sp.length - 1];
-                                downloadInvoicePdf(latest?.invoice?.id || latest?.id || b.invoice?.id || b.id, b.bookingReference);
-                              }}
-                              title="Download Tax Invoice Bill (PDF)"
-                            >
-                              Bill PDF
-                            </Button>
-                          )
-                        ) : paidAmount > 0 ? (
-                          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold italic">
-                            Invoice on Full Pay
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 italic">No Payment</span>
-                        )}
+                          );
+                        })()}
                       </div>
                     </td>
                   </tr>
@@ -267,6 +306,14 @@ export const MyBookingsPage: React.FC = () => {
         }}
         booking={selectedDetailBooking}
         onRefresh={fetchBookings}
+      />
+
+      <InvoicePdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        invoiceNumber={viewingReceipt?.label}
+        documentType="RECEIPT"
       />
     </div>
   );
