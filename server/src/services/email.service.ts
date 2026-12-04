@@ -130,6 +130,8 @@ export interface BookingConfirmationEmailPayload {
   userName?: string | null;
   temporaryPassword?: string | null;
   pdfBuffer?: Buffer | null;
+  receiptBuffer?: Buffer | null;
+  receiptNumber?:string
   paymentMode?: string;
   isPendingCheque?: boolean;
   chequeDetails?: {
@@ -166,6 +168,8 @@ export interface PaymentAdminEmailPayload {
   paymentReference: string;
   notificationEmails: string[];
   pdfBuffer?: Buffer | null;
+  receiptBuffer?: Buffer | null;
+  receiptNumber:number
   paymentMode?: string;
   isPendingCheque?: boolean;
   chequeDetails?: {
@@ -533,29 +537,41 @@ export class EmailService {
 
     console.log(`✉️ [EMAIL SERVICE] Sending confirmation email to: ${payload.toEmail}`);
 
-    const user = getSmtpUser();
-    if (user) {
-      const attachments = payload.pdfBuffer
-        ? [
-            {
+       const user = getSmtpUser();
+
+        if (user) {
+          const attachments = [];
+
+          // Invoice PDF
+          if (payload.pdfBuffer) {
+            attachments.push({
               filename: `${payload.invoiceNumber}.pdf`,
               content: payload.pdfBuffer,
               contentType: 'application/pdf',
-            },
-          ]
-        : [];
+            });
+          }
 
-      await getEmailTransporter().sendMail({
-        from: `"Buoyant Media" <${user}>`,
-        to: payload.toEmail,
-        subject: emailSubject,
-        html,
-        attachments,
-      });
-    } else {
-      console.warn('⚠️ [EMAIL SERVICE] SMTP_USER is not configured in .env. Email was not sent.');
-    }
+          // Receipt PDF
+          if (payload.receiptBuffer) {
+            attachments.push({
+              filename: `${payload.receiptNumber}.pdf`,
+              content: payload.receiptBuffer,
+              contentType: 'application/pdf',
+            });
+          }
 
+          await getEmailTransporter().sendMail({
+            from: `"Buoyant Media" <${user}>`,
+            to: payload.toEmail,
+            subject: emailSubject,
+            html,
+            attachments,
+          });
+        } else {
+          console.warn(
+            '⚠️ [EMAIL SERVICE] SMTP_USER is not configured in .env. Email was not sent.'
+          );
+        }
     return true;
   }
 
