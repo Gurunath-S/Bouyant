@@ -70,6 +70,7 @@ export interface Company {
   category?: string;
   website?: string;
   remarks?: string;
+  stallSpaceType?: 'BARE' | 'SHELL' | null;
   createdAt: string;
   bookings?: Booking[];
   _count?: {

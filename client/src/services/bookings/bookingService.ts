@@ -65,6 +65,7 @@ export interface ContractPreviewPdfPayload {
   discountAmount?: number;
   discountType?: 'AMOUNT' | 'PERCENT';
   referenceNote?: string;
+  stallSpaceType?: 'BARE' | 'SHELL' | null;
 }
 
 const extractPdfBlob = (response: any): Blob =>
