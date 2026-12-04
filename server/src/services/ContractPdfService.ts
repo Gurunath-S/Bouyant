@@ -960,6 +960,14 @@ export class ContractPdfService {
           alignment: 'center',
           fontSize: 7.5,
           bold: true,
+          margin: [0, 0, 0, 5],
+        },
+
+        // Horizontal Divider above Office Verification Boxes
+        {
+          canvas: [
+            { type: 'line', x1: 0, y1: 0, x2: 547, y2: 0, lineWidth: 0.75, lineColor: '#64748b' },
+          ],
           margin: [0, 0, 0, 6],
         },
 

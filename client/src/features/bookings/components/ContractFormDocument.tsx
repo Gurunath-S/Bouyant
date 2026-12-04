@@ -372,14 +372,17 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
             {data.officeFooterText}
           </div>
 
-          {/* CHECKED / ENTERED / VERIFIED */}
-          <div className="flex flex-wrap items-center justify-start gap-8 pt-1 text-[9.5px]">
-            {['CHECKED', 'ENTERED', 'VERIFIED'].map((lbl) => (
-              <div key={lbl} className="flex items-center gap-2">
-                <span className="font-medium tracking-wide">{lbl}</span>
-                <div className="w-11 h-5 border border-slate-700" />
-              </div>
-            ))}
+          {/* Horizontal Divider above Office Verification Boxes */}
+          <div className="border-t border-slate-500 pt-2.5">
+            {/* CHECKED / ENTERED / VERIFIED */}
+            <div className="flex flex-wrap items-center justify-start gap-8 text-[9.5px]">
+              {['CHECKED', 'ENTERED', 'VERIFIED'].map((lbl) => (
+                <div key={lbl} className="flex items-center gap-2">
+                  <span className="font-medium tracking-wide">{lbl}</span>
+                  <div className="w-11 h-5 border border-slate-700" />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
