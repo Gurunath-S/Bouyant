@@ -638,6 +638,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               referenceNote,
               organizerSpCode: user?.spcode || undefined,
               organizerName: user?.name || undefined,
+              stallSpaceType: selectedCompany.stallSpaceType ?? null,
             });
             const previewPayload = {
               exhibitionId: exhibition.id,
@@ -650,6 +651,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               discountAmount: discountValue,
               discountType: discountMode,
               referenceNote: referenceNote.trim() || undefined,
+              stallSpaceType: selectedCompany.stallSpaceType ?? null,
             };
 
             return (

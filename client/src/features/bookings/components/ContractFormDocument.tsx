@@ -185,9 +185,9 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
           <table className="w-full border-collapse border border-slate-800 text-[10.5px] mt-2">
             <thead>
               <tr>
-                <th className="border border-slate-800 px-2 py-1.5 font-semibold text-center w-[95px]">STALL NO.</th>
-                <th className="border border-slate-800 px-1.5 py-1.5 w-[44px]" />
-                <th className="border border-slate-800 px-1.5 py-1.5 w-[48px]" />
+                <th className="border border-slate-800 px-2 py-1.5 font-semibold text-center w-[90px]">STALL NO.</th>
+                <th className="border border-slate-800 px-1.5 py-1.5 w-[54px]" />
+                <th className="border border-slate-800 px-1.5 py-1.5 w-[58px]" />
                 <th colSpan={2} className="border border-slate-800 px-2 py-1.5 font-semibold text-center">
                   MEASUREMENT
                 </th>
@@ -220,18 +220,32 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
                     {s.stallNumber}
                   </td>
                   <td
-                    className={`border border-slate-800 px-1 py-1.5 text-center text-[10px] ${
+                    className={`border border-slate-800 px-1 py-1.5 text-center text-[10px] whitespace-nowrap ${
                       s.isBare ? 'bg-yellow-200/80 font-bold' : ''
                     }`}
                   >
-                    BARE
+                    <span className="inline-flex items-center justify-center gap-0.5">
+                      <span>BARE</span>
+                      {s.isBare && (
+                        <span className="text-emerald-700 font-black leading-none" aria-label="Bare selected">
+                          ✓
+                        </span>
+                      )}
+                    </span>
                   </td>
                   <td
-                    className={`border border-slate-800 px-1 py-1.5 text-center text-[10px] ${
+                    className={`border border-slate-800 px-1 py-1.5 text-center text-[10px] whitespace-nowrap ${
                       s.isShell ? 'bg-yellow-200/80 font-bold' : ''
                     }`}
                   >
-                    SHELL
+                    <span className="inline-flex items-center justify-center gap-0.5">
+                      <span>SHELL</span>
+                      {s.isShell && (
+                        <span className="text-emerald-700 font-black leading-none" aria-label="Shell selected">
+                          ✓
+                        </span>
+                      )}
+                    </span>
                   </td>
                   <td className="border border-slate-800 px-2 py-1.5 text-center">{s.measurement}</td>
                   <td className="border border-slate-800 px-1.5 py-1.5 text-center text-[10px] w-[42px]">SQM</td>

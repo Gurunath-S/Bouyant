@@ -298,7 +298,10 @@ export const buildContractTerms = (startDate?: string | null, bookingEndDate?: s
   };
 };
 
-const buildStallRows = (rawStalls: any[]): ContractStallRow[] => {
+const buildStallRows = (rawStalls: any[], preferredSpaceType?: string | null): ContractStallRow[] => {
+  const spaceOverride = String(preferredSpaceType || '').trim().toUpperCase();
+  const hasExplicitSpace = spaceOverride === 'BARE' || spaceOverride === 'SHELL';
+
   return (rawStalls || []).map((item: any) => {
     const stall: Stall = item.stall || item;
     const price = Number(item.price ?? stall.price ?? 0);
@@ -306,8 +309,8 @@ const buildStallRows = (rawStalls: any[]): ContractStallRow[] => {
     const w = stall.actualWidth || 3;
     const h = stall.actualHeight || 3;
     const nameStr = String(stall.name || '').toLowerCase();
-    const isBare = nameStr.includes('bare');
-    const isShell = !isBare;
+    const isBare = hasExplicitSpace ? spaceOverride === 'BARE' : nameStr.includes('bare');
+    const isShell = hasExplicitSpace ? spaceOverride === 'SHELL' : nameStr.includes('shell');
     const ratePerSqm = areaSqm > 0 ? Math.round(price / areaSqm) : price;
     return {
       stallNumber: stall.stallNumber || 'N/A',
@@ -356,7 +359,7 @@ export function buildContractDataFromBooking(booking: Booking): ContractFormView
     `${exhibition.edition || '01'}/${startYear2}/${exhibition.eventCode || 'EX'}/${booking.bookingReference?.slice(-4) || ''}`;
   const spCode = booking.bookedByUser?.spcode || company.spcode || exhibition.spcode || '';
 
-  const stallRows = buildStallRows(booking.stalls || []);
+  const stallRows = buildStallRows(booking.stalls || [], company.stallSpaceType);
   const baseTotal = Number(booking.totalAmount || stallRows.reduce((s, r) => s + r.totalInr, 0));
   const discountAmount = Number(booking.discountAmount || 0);
   const taxableAmount = Math.max(0, baseTotal - discountAmount);
@@ -482,11 +485,12 @@ export function buildContractDataFromPreview(params: {
   referenceNote?: string;
   organizerSpCode?: string;
   organizerName?: string;
+  stallSpaceType?: 'BARE' | 'SHELL' | null;
 }): ContractFormViewData {
   const { exhibition, company, stalls, paymentType, partialPercentage = 50, paymentMode, chequeDetails } = params;
   const cfg: ExhibitionContractConfig = exhibition?.contractConfig || {};
 
-  const stallRows = buildStallRows(stalls);
+  const stallRows = buildStallRows(stalls, params.stallSpaceType ?? company?.stallSpaceType);
   const fullBase = stallRows.reduce((sum, r) => sum + r.totalInr, 0);
   const isPartial = paymentType === 'PARTIAL';
   const pct = Math.max(10, Math.min(99, Number(partialPercentage) || 50));

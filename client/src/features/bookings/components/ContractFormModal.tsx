@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
-import { bookingService } from '../../../services/bookings/bookingService';
+import { bookingService, ContractPreviewPdfPayload } from '../../../services/bookings/bookingService';
 import { ContractFormDocument } from './ContractFormDocument';
 import { ContractFormViewData } from './contractUtils';
 import {
@@ -23,18 +23,7 @@ interface ContractFormModalProps {
   bookingReference?: string;
   defaultRecipientEmail?: string;
   /** Preview mode for Step 3 before booking is created in DB */
-  previewPdfPayload?: {
-    exhibitionId: string;
-    companyId: string;
-    stallIds: string[];
-    paymentType: 'FULL' | 'PARTIAL';
-    partialPercentage?: number;
-    paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE';
-    chequeDetails?: { chequeNumber: string; bankName: string; chequeDate: string };
-    discountAmount?: number;
-    discountType?: 'AMOUNT' | 'PERCENT';
-    referenceNote?: string;
-  };
+  previewPdfPayload?: ContractPreviewPdfPayload;
 }
 
 export const ContractFormModal: React.FC<ContractFormModalProps> = ({
