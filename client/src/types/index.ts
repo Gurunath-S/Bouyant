@@ -200,6 +200,7 @@ export interface Booking {
   payments?: Payment[];
   invoice?: Invoice;
   invoices?: Invoice[];
+  receipts?: ReceiptSummary[];
   user?: Partial<User>;
   bookedByUserId?: string | null;
   bookedByUser?: Partial<User> | null;
@@ -215,6 +216,17 @@ export interface Booking {
   billingState?: string;
   billingPinCode?: string;
   billingCountry?: string;
+}
+
+export interface ReceiptSummary {
+  id: string;
+  receiptNumber: number;
+  bookingId?: string;
+  paymentId?: string;
+  totalAmount?: number | string;
+  taxAmount?: number | string;
+  grandTotal?: number | string;
+  createdAt?: string;
 }
 
 export interface Payment {
@@ -240,6 +252,7 @@ export interface Payment {
   paidAt?: string;
   createdAt: string;
   invoice?: Invoice | { id: string; invoiceNumber?: string; status?: string; grandTotal?: number | string };
+  receipt?: ReceiptSummary | null;
   booking?: Booking;
 }
 

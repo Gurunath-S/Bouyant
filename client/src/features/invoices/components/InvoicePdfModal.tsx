@@ -1,8 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
-import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
-import { apiClient } from '../../../services/api/apiClient';
+import { downloadInvoicePdf, downloadReceiptPdf, fetchAuthenticatedPdfBlob } from '../../../utils/downloadInvoicePdf';
 import {
   FileText,
   Download,
@@ -19,6 +18,7 @@ export interface InvoicePdfModalProps {
   targetIdOrReference: string | null;
   invoiceNumber?: string;
   title?: string;
+  documentType?: 'INVOICE' | 'RECEIPT';
 }
 
 export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
@@ -27,7 +27,9 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
   targetIdOrReference,
   invoiceNumber,
   title,
+  documentType = 'INVOICE',
 }) => {
+  const isReceipt = documentType === 'RECEIPT';
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,91 +60,33 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
       setError(null);
 
       try {
-        let pdfBlob: Blob | null = null;
+        const endpoint = isReceipt
+          ? `/receipt/${encodeURIComponent(targetIdOrReference)}/receipt`
+          : `/invoices/${encodeURIComponent(targetIdOrReference)}/pdf`;
 
-        // Primary authenticated call via apiClient
-        try {
-          const authRes: any = await apiClient.get(
-            `/invoices/${encodeURIComponent(targetIdOrReference)}/pdf`,
-            {
-              responseType: 'arraybuffer',
-              timeout: 30000,
-            }
-          );
-
-          let rawBuffer: ArrayBuffer | null = null;
-          if (authRes instanceof ArrayBuffer) {
-            rawBuffer = authRes;
-          } else if (authRes instanceof Blob) {
-            rawBuffer = await authRes.arrayBuffer();
-          } else if (authRes?.data instanceof ArrayBuffer) {
-            rawBuffer = authRes.data;
-          } else if (authRes?.data instanceof Blob) {
-            rawBuffer = await authRes.data.arrayBuffer();
-          } else if (authRes && typeof authRes.byteLength === 'number') {
-            rawBuffer = authRes;
-          }
-
-          if (rawBuffer && rawBuffer.byteLength > 0) {
-            const uint8 = new Uint8Array(rawBuffer.slice(0, 4));
-            const header = String.fromCharCode(...uint8);
-            if (header.startsWith('%PDF')) {
-              pdfBlob = new Blob([rawBuffer], { type: 'application/pdf' });
-            }
-          }
-        } catch (apiErr) {
-          console.warn('apiClient PDF blob fetch failed, falling back to direct fetch...', apiErr);
-        }
-
-        // Secondary fallback via direct fetch with token
-        if (!pdfBlob) {
-          const token = typeof localStorage !== 'undefined' ? localStorage.getItem('accessToken') : null;
-          let baseUrl = (import.meta as any).env?.VITE_API_BASE_URL || '';
-          if (!baseUrl && typeof window !== 'undefined') {
-            baseUrl =
-              window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-                ? 'http://localhost:5000/api/v1'
-                : '/api/v1';
-          }
-          baseUrl = baseUrl.trim().replace(/^["']+|["']+$/g, '').replace(/\/$/, '');
-          const fetchUrl = `${baseUrl}/invoices/${encodeURIComponent(targetIdOrReference)}/pdf`;
-
-          const headers: Record<string, string> = {};
-          if (token) headers['Authorization'] = `Bearer ${token}`;
-
-          const res = await fetch(fetchUrl, {
-            method: 'GET',
-            headers,
-            credentials: 'include',
-          });
-
-          if (res.ok) {
-            const arrayBuf = await res.arrayBuffer();
-            if (arrayBuf && arrayBuf.byteLength > 0) {
-              const uint8 = new Uint8Array(arrayBuf.slice(0, 4));
-              const header = String.fromCharCode(...uint8);
-              if (header.startsWith('%PDF')) {
-                pdfBlob = new Blob([arrayBuf], { type: 'application/pdf' });
-              }
-            }
-          }
-        }
+        const pdfBlob = await fetchAuthenticatedPdfBlob(endpoint);
 
         if (cancelled) return;
 
         if (!pdfBlob || pdfBlob.size === 0) {
-          throw new Error('Unable to retrieve official PDF buffer from the server.');
+          throw new Error(
+            isReceipt
+              ? 'Unable to retrieve payment bill PDF from the server.'
+              : 'Unable to retrieve official PDF buffer from the server.'
+          );
         }
 
         objectUrl = URL.createObjectURL(pdfBlob);
         setPdfUrl(objectUrl);
       } catch (err: any) {
         if (!cancelled) {
-          console.error('Failed to load invoice PDF for viewing:', err);
+          console.error('Failed to load PDF for viewing:', err);
           setError(
             err?.response?.data?.message ||
               err?.message ||
-              'Failed to load the official invoice PDF.'
+              (isReceipt
+                ? 'Failed to load the payment bill PDF.'
+                : 'Failed to load the official invoice PDF.')
           );
         }
       } finally {
@@ -160,7 +104,7 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [isOpen, targetIdOrReference]);
+  }, [isOpen, targetIdOrReference, isReceipt]);
     // Render full visual invoice on mobile devices using Canvas
   useEffect(() => {
     if (!isMobile || !pdfUrl || !isOpen) return;
@@ -251,16 +195,27 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
     if (!targetIdOrReference) return;
     setIsDownloading(true);
     try {
-      await downloadInvoicePdf(
-        targetIdOrReference,
-        invoiceNumber ? `Invoice-${invoiceNumber}.pdf` : undefined
-      );
+      if (isReceipt) {
+        await downloadReceiptPdf(
+          targetIdOrReference,
+          invoiceNumber ? `Receipt-${invoiceNumber}.pdf` : undefined
+        );
+      } else {
+        await downloadInvoicePdf(
+          targetIdOrReference,
+          invoiceNumber ? `Invoice-${invoiceNumber}.pdf` : undefined
+        );
+      }
     } finally {
       setIsDownloading(false);
     }
   };
 
-  const modalTitle = title || `Official Tax Invoice & Bill${invoiceNumber ? `: ${invoiceNumber}` : ''}`;
+  const modalTitle =
+    title ||
+    (isReceipt
+      ? `Payment Bill / Receipt${invoiceNumber ? ` #${invoiceNumber}` : ''}`
+      : `Official Tax Invoice & Bill${invoiceNumber ? `: ${invoiceNumber}` : ''}`);
 
   return (
     <Modal
@@ -275,7 +230,7 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 flex items-center gap-1.5 shadow-sm">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>OFFICIAL GST TAX INVOICE</span>
+              <span>{isReceipt ? 'PAYMENT BILL / RECEIPT' : 'OFFICIAL GST TAX INVOICE'}</span>
             </span>
             {invoiceNumber && (
               <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 px-2 py-1 rounded border border-slate-200 dark:border-slate-700">
