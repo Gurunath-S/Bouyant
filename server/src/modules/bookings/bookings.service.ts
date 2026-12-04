@@ -2443,6 +2443,7 @@ static async createBooking(
               industry: true,
               website: true,
               remarks: true,
+              stallSpaceType: true,
             },
           },
           user: {
