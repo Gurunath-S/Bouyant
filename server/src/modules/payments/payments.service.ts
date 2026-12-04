@@ -664,7 +664,9 @@ export class PaymentsService {
           );
         }
       }
-    
+      
+      const receipt = await BookingsService.createReceipt(tx,booking,currentPayment,paymentAmount);
+
       // Generate Official Tax Invoice ONLY when full payment is completed
       const invoice = bookingIsFullyPaid
         ? await BookingsService.createInvoice(tx, booking, currentPayment, grandTotal)
@@ -742,6 +744,7 @@ export class PaymentsService {
           newPaidAmount,
           isInitialPayment: booking.paymentStatus === 'UNPAID',
           invoice: invoice,
+          receipt,
         },
       };
     },
@@ -757,6 +760,7 @@ if (result.emailData) {
     booking,
     payment,
     invoice,
+    receipt,
     paymentAmount,
     finalBalance,
     newPaidAmount,
@@ -767,6 +771,7 @@ if (result.emailData) {
     booking,
     payment,
     invoice,
+    receipt,
     paymentAmount,
     finalBalance,
     newPaidAmount,
@@ -1538,6 +1543,20 @@ static async createBalancePaymentOrder(
             },
               },
             });
+
+        // 11. Create Receipt for this payment
+
+          const receipt = await BookingsService.createReceipt(
+
+            tx,
+
+            booking,
+
+            payment,
+
+            new Prisma.Decimal(amount)
+
+          );
         
         // 12. Create Official Tax Invoice ONLY when full payment is completed
           const invoice = isFullyPaid
@@ -1562,11 +1581,13 @@ static async createBalancePaymentOrder(
               payment,
               booking: updatedBooking,
               invoice,
+              receipt,
               isFullyPaid,
               emailData: {
               booking: updatedBooking,
               payment,
               invoice,
+              receipt,
 
               // Amount received in this transaction only
               paymentAmount: new Prisma.Decimal(amount),
@@ -1597,7 +1618,7 @@ static async createBalancePaymentOrder(
       console.error('Cash payment email failed:', err);
     });
 }
-    // }
+
   // 14. Return the result after the transaction commits
   return {
     success: true,
@@ -1829,6 +1850,13 @@ static async createBalancePaymentOrder(
           },
         });
 
+        const receipt = await BookingsService.createReceipt(
+          tx,
+          confirmedBooking,
+          successPayment,
+          new Prisma.Decimal(payment.amount)
+        );
+
         // 3. Generate Official Tax Invoice ONLY when full payment is completed
         const invoice = isFullyPaid
           ? await BookingsService.createInvoice(
@@ -1863,6 +1891,7 @@ static async createBalancePaymentOrder(
             booking: confirmedBooking,
             payment: successPayment,
             invoice,
+            receipt,
             paymentAmount: new Prisma.Decimal(payment.amount),
             finalBalance: new Prisma.Decimal(newBalanceAmount),
             newPaidAmount: new Prisma.Decimal(newPaidAmount),
@@ -1891,6 +1920,7 @@ static async createBalancePaymentOrder(
           booking: result.booking,
           payment: result.payment,
           invoice: null, // No invoice for rejected cheque
+          receipt:null,
           paymentAmount: new Prisma.Decimal(result.payment.amount),
           finalBalance: new Prisma.Decimal(result.booking.balanceAmount),
           isRejectedCheque: true,
@@ -2060,6 +2090,7 @@ static async createBalancePaymentOrder(
             booking: { ...updatedBooking, stalls: booking.stalls, company: booking.company, exhibition: booking.exhibition },
             payment,
             invoice: null, // clearance aagura varaikkum invoice illa
+            receipt:null,
             paymentAmount: new Prisma.Decimal(amount),
             finalBalance: new Prisma.Decimal(booking.balanceAmount),
             isInitialPayment: false, // It's balance payment!
