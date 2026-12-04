@@ -1,6 +1,7 @@
 import pdfmake from 'pdfmake';
 import { DateTime } from 'luxon';
-import { acquirePdfRenderSlot, numberToIndianWords } from './InvoicePdfService.js';
+import { acquirePdfRenderSlot } from './InvoicePdfService.js';
+import { numberToIndianWords } from '../utils/numberToWords.js';
 import { buildContractTerms } from './contractTerms.js';
 import { getStallAreaSqMt } from '../utils/stallArea.js';
 
@@ -187,7 +188,10 @@ const formatPaymentModeLabel = (rawMode?: string | null, status?: string | null)
   return label;
 };
 
-const buildStallRows = (rawStalls: any[]): ContractStallRow[] => {
+const buildStallRows = (rawStalls: any[], preferredSpaceType?: string | null): ContractStallRow[] => {
+  const spaceOverride = String(preferredSpaceType || '').trim().toUpperCase();
+  const hasExplicitSpace = spaceOverride === 'BARE' || spaceOverride === 'SHELL';
+
   return (rawStalls || []).map((item: any) => {
     const stall = item.stall || item;
     const price = Number(item.price ?? stall.price ?? 0);
@@ -195,8 +199,8 @@ const buildStallRows = (rawStalls: any[]): ContractStallRow[] => {
     const w = stall.actualWidth || 3;
     const h = stall.actualHeight || 3;
     const nameStr = String(stall.name || '').toLowerCase();
-    const isBare = nameStr.includes('bare');
-    const isShell = !isBare;
+    const isBare = hasExplicitSpace ? spaceOverride === 'BARE' : nameStr.includes('bare');
+    const isShell = hasExplicitSpace ? spaceOverride === 'SHELL' : nameStr.includes('shell');
     const ratePerSqm = areaSqm > 0 ? Math.round(price / areaSqm) : price;
     return {
       stallNumber: stall.stallNumber || 'N/A',
@@ -268,7 +272,7 @@ export class ContractPdfService {
       exhibition.spcode ||
       '';
 
-    const stallRows = buildStallRows(booking.stalls || []);
+    const stallRows = buildStallRows(booking.stalls || [], company.stallSpaceType);
     const baseTotal = Number(booking.totalAmount || stallRows.reduce((s, r) => s + r.totalInr, 0));
     const discountAmount = Number(booking.discountAmount || 0);
     const taxableAmount = Math.max(0, baseTotal - discountAmount);
@@ -394,11 +398,12 @@ export class ContractPdfService {
     referenceNote?: string;
     organizerSpCode?: string;
     organizerName?: string;
+    stallSpaceType?: string | null;
   }): ContractFormData {
     const { exhibition, company, stalls, paymentType, partialPercentage = 50, paymentMode, chequeDetails } = params;
     const cfg: ExhibitionContractConfig = (exhibition?.contractConfig as ExhibitionContractConfig) || {};
 
-    const stallRows = buildStallRows(stalls);
+    const stallRows = buildStallRows(stalls, params.stallSpaceType ?? company?.stallSpaceType);
     const fullBase = stallRows.reduce((sum, r) => sum + r.totalInr, 0);
     const isPartial = paymentType === 'PARTIAL';
     const pct = Math.max(10, Math.min(99, Number(partialPercentage) || 50));
@@ -629,12 +634,27 @@ export class ContractPdfService {
             { width: '39%', ...headerLogosBlock },
           ];
 
+    const tickSvg =
+      '<svg width="9" height="9" viewBox="0 0 12 12"><path d="M2 6.5 L4.8 9.2 L10 2.8" stroke="#15803d" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    const buildSpaceOptionCell = (label: string, checked: boolean) =>
+      checked
+        ? {
+            columns: [
+              { text: label, fontSize: 6.8, bold: true, width: 'auto' },
+              { svg: tickSvg, width: 8, margin: [2, 0.5, 0, 0] },
+            ],
+            fillColor: '#fef08a',
+            margin: [1, 1, 1, 1],
+          }
+        : { text: label, alignment: 'center', fontSize: 7.5 };
+
     const stallDataRows =
       data.stalls.length > 0
         ? data.stalls.map((s) => [
             { text: s.stallNumber, bold: true, alignment: 'center', fontSize: 8 },
-            { text: 'BARE', alignment: 'center', fontSize: 7.5, bold: s.isBare, fillColor: s.isBare ? '#fef08a' : undefined },
-            { text: 'SHELL', alignment: 'center', fontSize: 7.5, bold: s.isShell, fillColor: s.isShell ? '#fef08a' : undefined },
+            buildSpaceOptionCell('BARE', s.isBare),
+            buildSpaceOptionCell('SHELL', s.isShell),
             { text: s.measurement, alignment: 'center', fontSize: 8 },
             { text: 'SQM', alignment: 'center', fontSize: 7.5 },
             { text: String(s.areaSqm), alignment: 'center', fontSize: 8 },
@@ -830,7 +850,7 @@ export class ContractPdfService {
         // Stall & Pricing Grid Table
         {
           table: {
-            widths: [74, 34, 38, 66, 36, 56, 72, '*'],
+            widths: [70, 40, 44, 60, 34, 54, 72, '*'],
             body: [
               [
                 { text: 'STALL NO.', bold: true, alignment: 'center', fontSize: 7.5 },

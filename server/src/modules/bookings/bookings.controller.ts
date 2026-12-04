@@ -151,6 +151,7 @@ export class BookingsController {
       discountAmount = 0,
       discountType = 'AMOUNT',
       referenceNote = '',
+      stallSpaceType,
     } = req.body || {};
 
     if (!exhibitionId || !companyId || !Array.isArray(stallIds) || stallIds.length === 0) {
@@ -182,6 +183,7 @@ export class BookingsController {
       referenceNote,
       organizerSpCode: actor?.spcode || user.spcode || undefined,
       organizerName: actor?.name || undefined,
+      stallSpaceType: stallSpaceType ?? company.stallSpaceType ?? null,
     });
 
     const pdfBuffer = await ContractPdfService.generateContractPdf(contractData);
