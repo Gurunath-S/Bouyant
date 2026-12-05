@@ -324,15 +324,28 @@ const buildStallRows = (rawStalls: any[], preferredSpaceType?: string | null): C
   });
 };
 
-const formatPaymentModeLabel = (rawMode?: string | null, status?: string | null): string => {
-  const m = String(rawMode || '').toUpperCase();
+const formatPaymentModeLabel = (
+  paymentMode?: string | null,
+  paymentMethod?: string | null,
+  status?: string | null
+): string => {
+  const m = String(paymentMode || paymentMethod || '').toUpperCase();
   let label = 'ONLINE';
-  if (m.includes('CHEQUE')) label = 'CHEQUE';
+  if (m.includes('CHEQUE') || String(paymentMethod || '').toUpperCase().includes('CHEQUE')) label = 'CHEQUE';
   else if (m.includes('DD')) label = 'DD';
   else if (m.includes('CASH')) label = 'CASH';
   else if (m.includes('RAZORPAY') || m.includes('ONLINE')) label = 'ONLINE';
   if (status === 'PENDING' && label === 'CHEQUE') return 'CHEQUE (PENDING)';
   return label;
+};
+
+const formatOnlineChannelLabel = (paymentMethod?: string | null): string => {
+  const method = String(paymentMethod || '').toUpperCase();
+  if (method.includes('UPI')) return 'UPI';
+  if (method.includes('NETBANKING')) return 'NETBANKING';
+  if (method.includes('CARD')) return 'CARD';
+  if (method.includes('WALLET')) return 'WALLET';
+  return 'RAZORPAY';
 };
 
 export function buildContractDataFromBooking(booking: Booking): ContractFormViewData {
@@ -381,13 +394,13 @@ export function buildContractDataFromBooking(booking: Booking): ContractFormView
   );
 
   const paymentRows: ContractPaymentRow[] = relevantPayments.map((p) => {
-    const modeLabel = formatPaymentModeLabel(p.paymentMode || p.paymentMethod, p.status);
-    const bankBranch = p.bankName
+    const modeLabel = formatPaymentModeLabel(p.paymentMode, p.paymentMethod, p.status);
+    const bankBranch = modeLabel.startsWith('ONLINE')
+      ? formatOnlineChannelLabel(p.paymentMethod)
+      : p.bankName
       ? p.chequeNumber
         ? `${p.bankName} (Chq #${p.chequeNumber})`
         : p.bankName
-      : modeLabel.startsWith('ONLINE')
-      ? 'RAZORPAY'
       : modeLabel.startsWith('CASH')
       ? 'OFFICE COUNTER'
       : '';
@@ -464,8 +477,8 @@ export function buildContractDataFromBooking(booking: Booking): ContractFormView
       accountNo: cfg.bankDetails?.accountNo || '18020200001046',
       ifsc: cfg.bankDetails?.ifsc || 'FDRL0001802',
     },
-    organizerName: booking.bookedByUser?.name || '',
-    exhibitorSignatoryName: booking.contactPerson || company.contactPerson || '',
+    organizerName: '',
+    exhibitorSignatoryName: '',
     officeFooterText:
       cfg.officeAddress ||
       'No:57A, II Floor, Ramasamy Street, KK Pudur, NSR Road, Saibaba Colony, Coimbatore – 641011 Ph: 0422-4332337 / Mob: 95002 88222',
@@ -612,8 +625,8 @@ export function buildContractDataFromPreview(params: {
       accountNo: cfg.bankDetails?.accountNo || '18020200001046',
       ifsc: cfg.bankDetails?.ifsc || 'FDRL0001802',
     },
-    organizerName: params.organizerName || '',
-    exhibitorSignatoryName: company?.contactPerson || '',
+    organizerName: '',
+    exhibitorSignatoryName: '',
     officeFooterText:
       cfg.officeAddress ||
       'No:57A, II Floor, Ramasamy Street, KK Pudur, NSR Road, Saibaba Colony, Coimbatore – 641011 Ph: 0422-4332337 / Mob: 95002 88222',
