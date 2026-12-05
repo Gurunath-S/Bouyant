@@ -363,9 +363,7 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
               <div className="h-7" />
               <div className="flex items-baseline gap-1.5 max-w-[230px]">
                 <span>Name:</span>
-                <span className="flex-1 border-b border-slate-800 font-semibold min-h-[14px]">
-                  {data.organizerName}
-                </span>
+                <span className="flex-1 border-b border-slate-800 min-h-[14px]" />
               </div>
             </div>
             <div className="flex flex-col items-end text-right">
@@ -374,9 +372,7 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
               <div className="h-7" />
               <div className="flex items-baseline gap-1.5 w-[230px]">
                 <span>Name</span>
-                <span className="flex-1 border-b border-slate-800 font-semibold text-left min-h-[14px]">
-                  {data.exhibitorSignatoryName}
-                </span>
+                <span className="flex-1 border-b border-slate-800 min-h-[14px]" />
               </div>
             </div>
           </div>
