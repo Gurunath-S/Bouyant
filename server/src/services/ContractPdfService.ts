@@ -175,10 +175,14 @@ const formatExhibitionHeaderDates = (
   return { datesLine, timingLine };
 };
 
-const formatPaymentModeLabel = (rawMode?: string | null, status?: string | null): string => {
-  const m = String(rawMode || '').toUpperCase();
+const formatPaymentModeLabel = (
+  paymentMode?: string | null,
+  paymentMethod?: string | null,
+  status?: string | null
+): string => {
+  const m = String(paymentMode || paymentMethod || '').toUpperCase();
   let label = 'ONLINE';
-  if (m.includes('CHEQUE')) label = 'CHEQUE';
+  if (m.includes('CHEQUE') || String(paymentMethod || '').toUpperCase().includes('CHEQUE')) label = 'CHEQUE';
   else if (m.includes('DD')) label = 'DD';
   else if (m.includes('CASH')) label = 'CASH';
   else if (m.includes('RAZORPAY') || m.includes('ONLINE')) label = 'ONLINE';
@@ -186,6 +190,15 @@ const formatPaymentModeLabel = (rawMode?: string | null, status?: string | null)
     return 'CHEQUE (PENDING)';
   }
   return label;
+};
+
+const formatOnlineChannelLabel = (paymentMethod?: string | null): string => {
+  const method = String(paymentMethod || '').toUpperCase();
+  if (method.includes('UPI')) return 'UPI';
+  if (method.includes('NETBANKING')) return 'NETBANKING';
+  if (method.includes('CARD')) return 'CARD';
+  if (method.includes('WALLET')) return 'WALLET';
+  return 'RAZORPAY';
 };
 
 const buildStallRows = (rawStalls: any[], preferredSpaceType?: string | null): ContractStallRow[] => {
@@ -288,11 +301,11 @@ export class ContractPdfService {
     );
 
     const paymentRows: ContractPaymentRow[] = relevantPayments.map((p: any) => {
-      const modeLabel = formatPaymentModeLabel(p.paymentMode || p.paymentMethod, p.status);
-      const bankBranch = p.bankName
+      const modeLabel = formatPaymentModeLabel(p.paymentMode, p.paymentMethod, p.status);
+      const bankBranch = modeLabel.startsWith('ONLINE')
+        ? formatOnlineChannelLabel(p.paymentMethod)
+        : p.bankName
         ? (p.chequeNumber ? `${p.bankName} (Chq #${p.chequeNumber})` : p.bankName)
-        : modeLabel.startsWith('ONLINE')
-        ? 'RAZORPAY'
         : modeLabel.startsWith('CASH')
         ? 'OFFICE COUNTER'
         : '';
@@ -377,8 +390,8 @@ export class ContractPdfService {
         accountNo: cfg.bankDetails?.accountNo || '18020200001046',
         ifsc: cfg.bankDetails?.ifsc || 'FDRL0001802',
       },
-      organizerName: booking.bookedByUser?.name || '',
-      exhibitorSignatoryName: booking.contactPerson || company.contactPerson || '',
+      organizerName: '',
+      exhibitorSignatoryName: '',
       officeFooterText:
         cfg.officeAddress ||
         'No:57A, II Floor, Ramasamy Street, KK Pudur, NSR Road, Saibaba Colony, Coimbatore - 641011 Ph: 0422-4332337 / Mob: 95002 88222',
@@ -529,8 +542,8 @@ export class ContractPdfService {
         accountNo: cfg.bankDetails?.accountNo || '18020200001046',
         ifsc: cfg.bankDetails?.ifsc || 'FDRL0001802',
       },
-      organizerName: params.organizerName || '',
-      exhibitorSignatoryName: company?.contactPerson || '',
+      organizerName: '',
+      exhibitorSignatoryName: '',
       officeFooterText:
         cfg.officeAddress ||
         'No:57A, II Floor, Ramasamy Street, KK Pudur, NSR Road, Saibaba Colony, Coimbatore - 641011 Ph: 0422-4332337 / Mob: 95002 88222',
@@ -950,7 +963,7 @@ export class ContractPdfService {
                 {
                   text: [
                     { text: 'Name: ', fontSize: 8 },
-                    { text: data.organizerName ? `${data.organizerName}                    ` : '___________________________', decoration: data.organizerName ? 'underline' : undefined, fontSize: 8 },
+                    { text: '___________________________', fontSize: 8 },
                   ],
                 },
               ],
@@ -965,7 +978,7 @@ export class ContractPdfService {
                 {
                   text: [
                     { text: 'Name ', fontSize: 8 },
-                    { text: data.exhibitorSignatoryName ? `${data.exhibitorSignatoryName}                    ` : '___________________________', decoration: data.exhibitorSignatoryName ? 'underline' : undefined, fontSize: 8 },
+                    { text: '___________________________', fontSize: 8 },
                   ],
                 },
               ],
