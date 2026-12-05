@@ -1,8 +1,8 @@
 import { prisma } from '../../config/db.js';
 import { ApiError } from '../../utils/apiError.js';
 import { CreateBookingInput } from './bookings.schemas.js';
-import { StallStatus, BookingStatus, PaymentStatus, BookingPaymentStatus, BookingSource,PaymentMode,Payment} from '@prisma/client';
-import { Prisma,Stall} from '@prisma/client';
+import { StallStatus, BookingStatus, PaymentStatus, BookingPaymentStatus, BookingSource, PaymentMode, Payment } from '@prisma/client';
+import { Prisma, Stall } from '@prisma/client';
 import { AuthenticatedRequest } from '../../middlewares/auth.js';
 import { razorpay } from '../../config/razorpay.js';
 import { env } from '../../config/env.js';
@@ -11,245 +11,246 @@ import { generateReference } from '../../utils/reference.js';
 import { updateBookingPaymentReminder } from '../../services/paymentReminder.service.js'
 import { PaymentNotificationService } from '../../services/paymentNotification.service.js';
 import { formatDateDMY } from '../../utils/dateHelper.js';
+import { extractRazorpayPaymentDetails } from '../../utils/razorpayDetails.js';
 export class BookingsService {
   /**
    * CREATE BOOKING WITH STRICT CONCURRENCY & AUTHORITATIVE SERVER PRICING
    */
 
-   /*
-   Booking Calculation 
-   */
-private static async claimStallsForOfflineBooking(
-  tx: Prisma.TransactionClient,
-  input: CreateBookingInput,
-  user: AuthenticatedRequest['user'],
-  companyId: string,
-  exhibitionId: string,
-  bookingUserId: string | null
-): Promise<void> {
-  const allowedRoles = ['ADMIN', 'SUPERADMIN', 'STAFF'];
+  /*
+  Booking Calculation 
+  */
+  private static async claimStallsForOfflineBooking(
+    tx: Prisma.TransactionClient,
+    input: CreateBookingInput,
+    user: AuthenticatedRequest['user'],
+    companyId: string,
+    exhibitionId: string,
+    bookingUserId: string | null
+  ): Promise<void> {
+    const allowedRoles = ['ADMIN', 'SUPERADMIN', 'STAFF'];
 
-  const canBookBlockedStalls = allowedRoles.includes(
-    user?.role ?? ''
-  );
+    const canBookBlockedStalls = allowedRoles.includes(
+      user?.role ?? ''
+    );
 
-  // 1. Re-fetch the latest stall data inside the transaction.
-  const currentStalls = await tx.stall.findMany({
-    where: {
-      id: {
-        in: input.stallIds,
+    // 1. Re-fetch the latest stall data inside the transaction.
+    const currentStalls = await tx.stall.findMany({
+      where: {
+        id: {
+          in: input.stallIds,
+        },
       },
-    },
-    include: {
-      floorPlan: true,
-    },
-  });
+      include: {
+        floorPlan: true,
+      },
+    });
 
-  if (currentStalls.length !== input.stallIds.length) {
-    throw ApiError.notFound(
-      'One or more selected stalls no longer exist.'
-    );
-  }
-
-  // 2. Verify every stall belongs to the selected exhibition.
-  for (const stall of currentStalls) {
-    if (stall.floorPlan.exhibitionId !== exhibitionId) {
-      throw ApiError.badRequest(
-        `Stall ${stall.id} does not belong to the selected exhibition.`
+    if (currentStalls.length !== input.stallIds.length) {
+      throw ApiError.notFound(
+        'One or more selected stalls no longer exist.'
       );
     }
-  }
 
-  // 3. Get users belonging to the selected company.
-  const companyUsers = await tx.user.findMany({
-    where: {
-      companyId,
-    },
-    select: {
-      id: true,
-    },
-  });
-
-  // 4. Determine whose active holds can be reused.
-  const holdOwnerIds = [
-    ...new Set([
-      ...(user?.userId ? [user.userId] : []),
-      ...(bookingUserId ? [bookingUserId] : []),
-      ...companyUsers.map((companyUser) => companyUser.id),
-    ]),
-  ];
-
-  const holdStatuses = [
-    StallStatus.TEMPORARILY_HELD,
-    StallStatus.PAYMENT_PENDING,
-  ];
-
-  const now = new Date();
-
-  // 5. Validate the current stall statuses.
-  for (const stall of currentStalls) {
-    const isAvailable =
-      stall.status === StallStatus.AVAILABLE;
-
-    const isBlocked =
-      stall.status === StallStatus.BLOCKED;
-
-    const isHeld =
-      holdStatuses.includes(
-        stall.status as (typeof holdStatuses)[number]
-      );
-
-    const isHeldBySameUserOrCompany =
-      isHeld &&
-      !!stall.heldByUserId &&
-      holdOwnerIds.includes(stall.heldByUserId);
-
-    const isExpiredHold =
-      isHeld &&
-      !!stall.heldUntil &&
-      stall.heldUntil.getTime() <= now.getTime();
-
-    if (
-      isAvailable ||
-      isHeldBySameUserOrCompany ||
-      isExpiredHold ||
-      (isBlocked && canBookBlockedStalls)
-    ) {
-      continue;
+    // 2. Verify every stall belongs to the selected exhibition.
+    for (const stall of currentStalls) {
+      if (stall.floorPlan.exhibitionId !== exhibitionId) {
+        throw ApiError.badRequest(
+          `Stall ${stall.id} does not belong to the selected exhibition.`
+        );
+      }
     }
 
-    throw ApiError.conflict(
-      `Stall ${stall.name || stall.stallNumber || stall.id} is no longer available for booking.`
-    );
-  }
+    // 3. Get users belonging to the selected company.
+    const companyUsers = await tx.user.findMany({
+      where: {
+        companyId,
+      },
+      select: {
+        id: true,
+      },
+    });
 
-  // 6. Atomically claim the stalls.
-  // The WHERE condition is essential for concurrency protection.
-  const allowedStatuses: Prisma.StallWhereInput[] = [
-    {
-      status: StallStatus.AVAILABLE,
-    },
-  ];
+    // 4. Determine whose active holds can be reused.
+    const holdOwnerIds = [
+      ...new Set([
+        ...(user?.userId ? [user.userId] : []),
+        ...(bookingUserId ? [bookingUserId] : []),
+        ...companyUsers.map((companyUser) => companyUser.id),
+      ]),
+    ];
 
-  if (holdOwnerIds.length > 0) {
+    const holdStatuses = [
+      StallStatus.TEMPORARILY_HELD,
+      StallStatus.PAYMENT_PENDING,
+    ];
+
+    const now = new Date();
+
+    // 5. Validate the current stall statuses.
+    for (const stall of currentStalls) {
+      const isAvailable =
+        stall.status === StallStatus.AVAILABLE;
+
+      const isBlocked =
+        stall.status === StallStatus.BLOCKED;
+
+      const isHeld =
+        holdStatuses.includes(
+          stall.status as (typeof holdStatuses)[number]
+        );
+
+      const isHeldBySameUserOrCompany =
+        isHeld &&
+        !!stall.heldByUserId &&
+        holdOwnerIds.includes(stall.heldByUserId);
+
+      const isExpiredHold =
+        isHeld &&
+        !!stall.heldUntil &&
+        stall.heldUntil.getTime() <= now.getTime();
+
+      if (
+        isAvailable ||
+        isHeldBySameUserOrCompany ||
+        isExpiredHold ||
+        (isBlocked && canBookBlockedStalls)
+      ) {
+        continue;
+      }
+
+      throw ApiError.conflict(
+        `Stall ${stall.name || stall.stallNumber || stall.id} is no longer available for booking.`
+      );
+    }
+
+    // 6. Atomically claim the stalls.
+    // The WHERE condition is essential for concurrency protection.
+    const allowedStatuses: Prisma.StallWhereInput[] = [
+      {
+        status: StallStatus.AVAILABLE,
+      },
+    ];
+
+    if (holdOwnerIds.length > 0) {
+      allowedStatuses.push({
+        status: {
+          in: holdStatuses,
+        },
+        heldByUserId: {
+          in: holdOwnerIds,
+        },
+      });
+    }
+
     allowedStatuses.push({
       status: {
         in: holdStatuses,
       },
-      heldByUserId: {
-        in: holdOwnerIds,
+      heldUntil: {
+        lte: now,
+      },
+    });
+
+    if (canBookBlockedStalls) {
+      allowedStatuses.push({
+        status: StallStatus.BLOCKED,
+      });
+    }
+
+    const stallUpdate = await tx.stall.updateMany({
+      where: {
+        id: {
+          in: input.stallIds,
+        },
+        floorPlan: {
+          exhibitionId,
+        },
+        OR: allowedStatuses,
+      },
+      data: {
+        status: StallStatus.BOOKING_IN_PROGRESS,
+        heldUntil: null,
+        heldByUserId: null,
+      },
+    });
+
+    // 7. If even one stall could not be claimed,
+    // abort and roll back the complete transaction.
+    if (stallUpdate.count !== input.stallIds.length) {
+      throw ApiError.conflict(
+        'The selected stall is not available for booking. Please refresh the floor plan and choose an another stall.'
+      );
+    }
+  }
+  public static async createInvoice(
+    tx: Prisma.TransactionClient,
+    booking: any,
+    payment: Payment,
+    paymentAmount: Prisma.Decimal
+  ) {
+    const invoiceNumber = `INV-${Date.now()}`;
+
+    const isFullPayment = paymentAmount.equals(new Prisma.Decimal(booking.grandTotal.toString()));
+
+    // 1. Full Payment na direct-ah booking-oda exact values edukkurom (No paise mismatch)
+    // 2. Partial Payment na nearest rupee-ku round-off pannurom
+    const totalAmount = isFullPayment
+      ? new Prisma.Decimal(booking.totalAmount.toString())
+      : new Prisma.Decimal(Math.round(paymentAmount.div(new Prisma.Decimal(1.18)).toNumber()));
+
+    const taxAmount = paymentAmount.minus(totalAmount);
+
+
+    return await tx.invoice.create({
+      data: {
+        invoiceNumber,
+        bookingId: booking.id,
+        paymentId: payment.id,
+        companyId: booking.companyId,
+        totalAmount,
+        taxAmount,
+        grandTotal: paymentAmount,
+        status: 'PAID',
       },
     });
   }
 
-  allowedStatuses.push({
-    status: {
-      in: holdStatuses,
-    },
-    heldUntil: {
-      lte: now,
-    },
-  });
-
-  if (canBookBlockedStalls) {
-    allowedStatuses.push({
-      status: StallStatus.BLOCKED,
-    });
-  }
-
-  const stallUpdate = await tx.stall.updateMany({
-    where: {
-      id: {
-        in: input.stallIds,
-      },
-      floorPlan: {
-        exhibitionId,
-      },
-      OR: allowedStatuses,
-    },
-    data: {
-      status: StallStatus.BOOKING_IN_PROGRESS,
-      heldUntil: null,
-      heldByUserId: null,
-    },
-  });
-
-  // 7. If even one stall could not be claimed,
-  // abort and roll back the complete transaction.
-  if (stallUpdate.count !== input.stallIds.length) {
-    throw ApiError.conflict(
-      'The selected stall is not available for booking. Please refresh the floor plan and choose an another stall.'
-    );
-  }
-}
-public static async createInvoice(
-  tx: Prisma.TransactionClient,
-  booking: any,
-  payment: Payment,
-  paymentAmount: Prisma.Decimal
-) {
-  const invoiceNumber = `INV-${Date.now()}`;
- 
-    const isFullPayment = paymentAmount.equals(new Prisma.Decimal(booking.grandTotal.toString()));
-    
-  // 1. Full Payment na direct-ah booking-oda exact values edukkurom (No paise mismatch)
-  // 2. Partial Payment na nearest rupee-ku round-off pannurom
-  const totalAmount = isFullPayment
-    ? new Prisma.Decimal(booking.totalAmount.toString())
-    : new Prisma.Decimal(Math.round(paymentAmount.div(new Prisma.Decimal(1.18)).toNumber()));
-
-  const taxAmount = paymentAmount.minus(totalAmount);
-
-
-  return await tx.invoice.create({
-    data: {
-      invoiceNumber,
-      bookingId: booking.id,
-      paymentId: payment.id,
-      companyId: booking.companyId,
-      totalAmount,
-      taxAmount,
-      grandTotal: paymentAmount,
-      status: 'PAID',
-    },
-  });
-}
-
-public static async createReceipt(
-  tx: Prisma.TransactionClient,
-  booking: any, 
-  payment: Payment,
-  paymentAmount: Prisma.Decimal
-) {
+  public static async createReceipt(
+    tx: Prisma.TransactionClient,
+    booking: any,
+    payment: Payment,
+    paymentAmount: Prisma.Decimal
+  ) {
 
     const isFullPayment = paymentAmount.equals(new Prisma.Decimal(booking.grandTotal.toString()));
 
-  // 1. Full Payment na direct-ah booking-oda exact values edukkurom (No paise mismatch)
-  // 2. Partial Payment na nearest rupee-ku round-off pannurom
-  const totalAmount = isFullPayment
-    ? new Prisma.Decimal(booking.totalAmount.toString())
-    : new Prisma.Decimal(Math.round(paymentAmount.div(new Prisma.Decimal(1.18)).toNumber()));
+    // 1. Full Payment na direct-ah booking-oda exact values edukkurom (No paise mismatch)
+    // 2. Partial Payment na nearest rupee-ku round-off pannurom
+    const totalAmount = isFullPayment
+      ? new Prisma.Decimal(booking.totalAmount.toString())
+      : new Prisma.Decimal(Math.round(paymentAmount.div(new Prisma.Decimal(1.18)).toNumber()));
 
-  const taxAmount = paymentAmount.minus(totalAmount);
+    const taxAmount = paymentAmount.minus(totalAmount);
 
 
-  return await tx.receipt.create({
-    data: {
+    return await tx.receipt.create({
+      data: {
 
-      bookingId: booking.id,
-      paymentId: payment.id,
-      totalAmount,
-      taxAmount,
-      grandTotal: paymentAmount,  
-    },
-     include: {
+        bookingId: booking.id,
+        paymentId: payment.id,
+        totalAmount,
+        taxAmount,
+        grandTotal: paymentAmount,
+      },
+      include: {
         booking: true,
         payment: true,
-   },
-  });
-}
+      },
+    });
+  }
 
- static async createCashBooking(
+  static async createCashBooking(
     user: AuthenticatedRequest['user'],
     input: CreateBookingInput,
     context: {
@@ -262,8 +263,8 @@ public static async createReceipt(
       stalls: Awaited<ReturnType<typeof prisma.stall.findMany>>;
       result: Awaited<ReturnType<typeof BookingsService.calculate>>;
       bookingUserId: string | null;
-      bookedByUserId:string | null;
-      bookingSource:BookingSource;
+      bookedByUserId: string | null;
+      bookingSource: BookingSource;
       snapshotContactPerson: string;
       snapshotContactEmail: string | null;
       snapshotContactPhone: string | null;
@@ -319,7 +320,7 @@ public static async createReceipt(
     const paidAmount = new Prisma.Decimal(
       result.payableAmount.toString()
     );
-    
+
 
     if (paidAmount.lte(0) || paidAmount.gt(grandTotal)) {
       throw ApiError.badRequest(
@@ -334,26 +335,26 @@ public static async createReceipt(
     const currentYear = new Date().getFullYear();
 
     const bookingReference = `BKG-${currentYear}-${crypto
-    .randomUUID()
-    .replace(/-/g, '')
-    .substring(0, 10)
-    .toUpperCase()}`;
+      .randomUUID()
+      .replace(/-/g, '')
+      .substring(0, 10)
+      .toUpperCase()}`;
 
 
     // 4. Create booking, payment, and update stalls atomically
-    const resultCash= await prisma.$transaction(
+    const resultCash = await prisma.$transaction(
       async (tx) => {
         // Step A: Mark stalls as being processed.
         // If any later database operation fails, the transaction rolls back.
-       // Step A: Atomically claim stalls before creating the booking.
-          await this.claimStallsForOfflineBooking(
-            tx,
-            input,
-            user,
-            company.id,
-            exhibition.id,
-            bookingUserId
-          );
+        // Step A: Atomically claim stalls before creating the booking.
+        await this.claimStallsForOfflineBooking(
+          tx,
+          input,
+          user,
+          company.id,
+          exhibition.id,
+          bookingUserId
+        );
 
         // Step B: Create booking initially as INITIATED
         const booking = await tx.booking.create({
@@ -366,8 +367,8 @@ public static async createReceipt(
             contactPerson: snapshotContactPerson,
             contactEmail: snapshotContactEmail,
             contactPhone: snapshotContactPhone,
-            bookedByUserId:bookedByUserId,
-            bookingSource:bookingSource,
+            bookedByUserId: bookedByUserId,
+            bookingSource: bookingSource,
             billingName: snapshotBillingName,
             billingGst: snapshotBillingGst,
             billingPan: snapshotBillingPan,
@@ -387,7 +388,7 @@ public static async createReceipt(
 
             discountAmount: result.discountAmount,
             discountType: input.discountType,
-            
+
 
             stalls: {
               create: stalls.map((stall) => ({
@@ -400,21 +401,21 @@ public static async createReceipt(
           },
         });
 
-    const userSpcode = user?.spcode ||
-    (user?.userId
-      ? (
-          await tx.user.findUnique({
-            where: { id: user.userId },
-            select: { spcode: true },
-          })
-        )?.spcode
-      : null);
+        const userSpcode = user?.spcode ||
+          (user?.userId
+            ? (
+              await tx.user.findUnique({
+                where: { id: user.userId },
+                select: { spcode: true },
+              })
+            )?.spcode
+            : null);
 
-      const attributionTag = userSpcode
-        ? ` [${userSpcode}]`
-        : user?.userId
-          ? ` [ID:${user.userId.slice(-6)}]`
-        : '';
+        const attributionTag = userSpcode
+          ? ` [${userSpcode}]`
+          : user?.userId
+            ? ` [ID:${user.userId.slice(-6)}]`
+            : '';
 
         const paymentMethod = `CASH${attributionTag}`;
         const paymentProvider = user?.role === 'STAFF' ? 'OFFLINE_STAFF' : 'OFFLINE_ADMIN';
@@ -424,7 +425,7 @@ public static async createReceipt(
           10,
           false
         );
-     
+
 
         const payment = await tx.payment.create({
           data: {
@@ -433,22 +434,22 @@ public static async createReceipt(
             amount: paidAmount,
             currency: 'INR',
             status: PaymentStatus.SUCCESS,
-            provider:paymentProvider,
+            provider: paymentProvider,
             paymentMode: PaymentMode.CASH,
             paymentMethod: paymentMethod,
             paidAt: new Date(),
             nextPaymentDate,
-            installmentType:isFullyPaid ? "FULL_PAID":`PARTIAL_PAID|DUE${formatDateDMY(nextPaymentDate)}`,
+            installmentType: isFullyPaid ? "FULL_PAID" : `PARTIAL_PAID|DUE${formatDateDMY(nextPaymentDate)}`,
             referenceNote: input.referenceNote || null,
           },
         });
 
         const receipt = await this.createReceipt(
-            tx,
-            booking,
-            payment,
-            paidAmount
-          );
+          tx,
+          booking,
+          payment,
+          paidAmount
+        );
 
         // Generate invoice ONLY when full payment is completed
         const invoice = isFullyPaid
@@ -465,7 +466,7 @@ public static async createReceipt(
             status: isFullyPaid
               ? BookingStatus.CONFIRMED
               : BookingStatus.PENDING_PAYMENT,
-            paymentStatus:isFullyPaid ? BookingPaymentStatus.PAID_FULL: BookingPaymentStatus.PARTIALLY_PAID,
+            paymentStatus: isFullyPaid ? BookingPaymentStatus.PAID_FULL : BookingPaymentStatus.PARTIALLY_PAID,
             paidAmount,
             balanceAmount,
 
@@ -513,84 +514,84 @@ public static async createReceipt(
             'Unable to finalize all selected stalls. Please try again.'
           );
         }
-          
-      // Step F: Schedule or update the payment reminder
-          try {
-            await updateBookingPaymentReminder(
-              tx,
-              updatedBooking.id,
-              payment.id,
-              isFullyPaid
-                ? null
-                : (payment.nextPaymentDate ??
-                    new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
-              updatedBooking.balanceAmount
-            );
-          } catch (reminderErr: unknown) {
-            const message =
-              reminderErr instanceof Error
-                ? reminderErr.message
-                : String(reminderErr);
 
-            console.warn(
-              'Payment reminder scheduling warning (non-fatal):',
-              message
-            );
-          }
+        // Step F: Schedule or update the payment reminder
+        try {
+          await updateBookingPaymentReminder(
+            tx,
+            updatedBooking.id,
+            payment.id,
+            isFullyPaid
+              ? null
+              : (payment.nextPaymentDate ??
+                new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
+            updatedBooking.balanceAmount
+          );
+        } catch (reminderErr: unknown) {
+          const message =
+            reminderErr instanceof Error
+              ? reminderErr.message
+              : String(reminderErr);
+
+          console.warn(
+            'Payment reminder scheduling warning (non-fatal):',
+            message
+          );
+        }
 
         // Step F: Return the saved booking and payment details
-      return {
-              ...updatedBooking,
+        return {
+          ...updatedBooking,
 
-              bookingId: updatedBooking.id,
-              paymentId: payment.id,
+          bookingId: updatedBooking.id,
+          paymentId: payment.id,
 
-              data: {
-                bookingId: updatedBooking.id,
-                bookingReference: updatedBooking.bookingReference,
-                paymentId: payment.id,
-                paymentStatus: 'SUCCESS',
-                bookingStatus: updatedBooking.status,
-                paidAmount: paidAmount.toString(),
-                balanceAmount: balanceAmount.toString(),
-              },
+          data: {
+            bookingId: updatedBooking.id,
+            bookingReference: updatedBooking.bookingReference,
+            paymentId: payment.id,
+            paymentStatus: 'SUCCESS',
+            bookingStatus: updatedBooking.status,
+            paidAmount: paidAmount.toString(),
+            balanceAmount: balanceAmount.toString(),
+          },
 
-              // Data required for email and WhatsApp
-            emailData: {
-              booking: updatedBooking,
-              payment,
-              invoice,
-              receipt,
-              // Amount received in this transaction only
-              paymentAmount: payment.amount,
+          // Data required for email and WhatsApp
+          emailData: {
+            booking: updatedBooking,
+            payment,
+            invoice,
+            receipt,
+            // Amount received in this transaction only
+            paymentAmount: payment.amount,
 
-              // Remaining balance after this payment
-              finalBalance: balanceAmount,
+            // Remaining balance after this payment
+            finalBalance: balanceAmount,
 
-              // Cumulative amount paid after this payment
-              newPaidAmount: paidAmount,
+            // Cumulative amount paid after this payment
+            newPaidAmount: paidAmount,
 
-              // Whether this is the first payment
-              isInitialPayment:true,
-            },
-          };
+            // Whether this is the first payment
+            isInitialPayment: true,
+          },
+        };
       },
       {
         timeout: 15000,
       }
     );
 
-// Send email/WhatsApp notifications after transaction commit
-// Send notifications after transaction commit
-if (resultCash.emailData) {
-  void PaymentNotificationService
-    .sendPaymentEmails(resultCash.emailData)
-    .catch((err: unknown) => {
-      console.error('Cash payment email failed:', err);
-    });
-}
+    // Send email/WhatsApp notifications after transaction commit
+    // Send notifications after transaction commit
+    if (resultCash.emailData) {
+      void PaymentNotificationService
+        .sendPaymentEmails(resultCash.emailData)
+        .catch((err: unknown) => {
+          console.error('Cash payment email failed:', err);
+        });
+    }
 
-// Return response data to the frontend
+    // Return response data to the frontend
     return {
       success: true,
       message: resultCash.data.balanceAmount === '0'
@@ -613,119 +614,119 @@ if (resultCash.emailData) {
         paidAt: resultCash.emailData.payment.paidAt,
       },
     };
- }
+  }
 
   static async createChequeBooking(
-  user: AuthenticatedRequest['user'],
-  input: CreateBookingInput,
-  context: {
-    exhibition: Awaited<
-      ReturnType<typeof BookingsService.validateExhibitionBookingWindow>
-    >;
+    user: AuthenticatedRequest['user'],
+    input: CreateBookingInput,
+    context: {
+      exhibition: Awaited<
+        ReturnType<typeof BookingsService.validateExhibitionBookingWindow>
+      >;
 
-    company: NonNullable<
-      Awaited<ReturnType<typeof prisma.company.findUnique>>
-    >;
+      company: NonNullable<
+        Awaited<ReturnType<typeof prisma.company.findUnique>>
+      >;
 
-    stalls: Awaited<ReturnType<typeof prisma.stall.findMany>>;
+      stalls: Awaited<ReturnType<typeof prisma.stall.findMany>>;
 
-    result: Awaited<ReturnType<typeof BookingsService.calculate>>;
+      result: Awaited<ReturnType<typeof BookingsService.calculate>>;
 
-    bookingUserId: string | null;
-    bookedByUserId:string | null;
-    bookingSource:BookingSource;
-    snapshotContactPerson: string;
-    snapshotContactEmail: string | null;
-    snapshotContactPhone: string | null;
+      bookingUserId: string | null;
+      bookedByUserId: string | null;
+      bookingSource: BookingSource;
+      snapshotContactPerson: string;
+      snapshotContactEmail: string | null;
+      snapshotContactPhone: string | null;
 
-    snapshotBillingName: string;
-    snapshotBillingGst: string | null;
-    snapshotBillingPan: string | null;
-    snapshotBillingAddress: string;
-    snapshotBillingCity: string;
-    snapshotBillingState: string;
-    snapshotBillingPinCode: string;
-    snapshotBillingCountry: string;
+      snapshotBillingName: string;
+      snapshotBillingGst: string | null;
+      snapshotBillingPan: string | null;
+      snapshotBillingAddress: string;
+      snapshotBillingCity: string;
+      snapshotBillingState: string;
+      snapshotBillingPinCode: string;
+      snapshotBillingCountry: string;
 
-    nextPaymentDate: Date | null;
-    isPartialPayment:boolean
-  }
-) {
-  // Step 1: Validate user role
-  const allowedRoles = ['ADMIN', 'SUPERADMIN', 'STAFF'];
-
-  if (!user || !allowedRoles.includes(user.role)) {
-    throw ApiError.forbidden(
-      'Only Admin, SuperAdmin, and Staff can create cheque bookings.'
-    );
-  }
-
-  // Step 2: Extract context
-  const {
-    exhibition,
-    company,
-    stalls,
-    result,
-    bookingUserId,
-    bookedByUserId,
-    bookingSource,
-    snapshotContactPerson,
-    snapshotContactEmail,
-    snapshotContactPhone,
-
-    snapshotBillingName,
-    snapshotBillingGst,
-    snapshotBillingPan,
-    snapshotBillingAddress,
-    snapshotBillingCity,
-    snapshotBillingState,
-    snapshotBillingPinCode,
-    snapshotBillingCountry,
-    nextPaymentDate,
-    isPartialPayment
-  } = context;
-
-  // Step 3: Calculate booking and cheque amounts
-  const grandTotal = new Prisma.Decimal(
-    result.grandTotal.toString()
-  );
-
-  const chequeAmount = new Prisma.Decimal(
-    result.payableAmount.toString()
-  );
-
-  if (
-    grandTotal.lte(0) ||
-    chequeAmount.lte(0) ||
-    chequeAmount.gt(grandTotal)
+      nextPaymentDate: Date | null;
+      isPartialPayment: boolean
+    }
   ) {
-    throw ApiError.badRequest(
-      'Invalid cheque payment amount.'
+    // Step 1: Validate user role
+    const allowedRoles = ['ADMIN', 'SUPERADMIN', 'STAFF'];
+
+    if (!user || !allowedRoles.includes(user.role)) {
+      throw ApiError.forbidden(
+        'Only Admin, SuperAdmin, and Staff can create cheque bookings.'
+      );
+    }
+
+    // Step 2: Extract context
+    const {
+      exhibition,
+      company,
+      stalls,
+      result,
+      bookingUserId,
+      bookedByUserId,
+      bookingSource,
+      snapshotContactPerson,
+      snapshotContactEmail,
+      snapshotContactPhone,
+
+      snapshotBillingName,
+      snapshotBillingGst,
+      snapshotBillingPan,
+      snapshotBillingAddress,
+      snapshotBillingCity,
+      snapshotBillingState,
+      snapshotBillingPinCode,
+      snapshotBillingCountry,
+      nextPaymentDate,
+      isPartialPayment
+    } = context;
+
+    // Step 3: Calculate booking and cheque amounts
+    const grandTotal = new Prisma.Decimal(
+      result.grandTotal.toString()
     );
-  }
 
-  // IMPORTANT:
-  // Cheque is not verified yet.
-  // Therefore, do not consider the cheque amount as paid.
-  const paidAmount = new Prisma.Decimal(0);
+    const chequeAmount = new Prisma.Decimal(
+      result.payableAmount.toString()
+    );
 
-  const balanceAmount = grandTotal;
+    if (
+      grandTotal.lte(0) ||
+      chequeAmount.lte(0) ||
+      chequeAmount.gt(grandTotal)
+    ) {
+      throw ApiError.badRequest(
+        'Invalid cheque payment amount.'
+      );
+    }
 
-  // Step 4: Generate booking reference
-  const currentYear = new Date().getFullYear();
+    // IMPORTANT:
+    // Cheque is not verified yet.
+    // Therefore, do not consider the cheque amount as paid.
+    const paidAmount = new Prisma.Decimal(0);
 
-  const bookingReference = `BKG-${currentYear}-${crypto
-    .randomUUID()
-    .replace(/-/g, '')
-    .substring(0, 10)
-    .toUpperCase()}`;
+    const balanceAmount = grandTotal;
 
-  // Step 5: Create booking and pending cheque payment
-  const resultCheque = await prisma.$transaction(
-    async (tx) => {
-      // Step 5A: Validate that all requested stalls are available.
-       // If any later database operation fails, the transaction rolls back.
-      // Step 5A: Atomically claim stalls before creating the booking.
+    // Step 4: Generate booking reference
+    const currentYear = new Date().getFullYear();
+
+    const bookingReference = `BKG-${currentYear}-${crypto
+      .randomUUID()
+      .replace(/-/g, '')
+      .substring(0, 10)
+      .toUpperCase()}`;
+
+    // Step 5: Create booking and pending cheque payment
+    const resultCheque = await prisma.$transaction(
+      async (tx) => {
+        // Step 5A: Validate that all requested stalls are available.
+        // If any later database operation fails, the transaction rolls back.
+        // Step 5A: Atomically claim stalls before creating the booking.
         await this.claimStallsForOfflineBooking(
           tx,
           input,
@@ -735,105 +736,105 @@ if (resultCash.emailData) {
           bookingUserId
         );
 
-      // Step 5B: Create booking.
-      // Booking remains pending until cheque verification.
-      const booking = await tx.booking.create({
-        data: {
-          bookingReference,
+        // Step 5B: Create booking.
+        // Booking remains pending until cheque verification.
+        const booking = await tx.booking.create({
+          data: {
+            bookingReference,
 
-          companyId: company.id,
-          exhibitionId: exhibition.id,
-          userId: bookingUserId,
-          bookedByUserId:bookedByUserId,
-          bookingSource:bookingSource,
-          contactPerson: snapshotContactPerson,
-          contactEmail: snapshotContactEmail,
-          contactPhone: snapshotContactPhone,
+            companyId: company.id,
+            exhibitionId: exhibition.id,
+            userId: bookingUserId,
+            bookedByUserId: bookedByUserId,
+            bookingSource: bookingSource,
+            contactPerson: snapshotContactPerson,
+            contactEmail: snapshotContactEmail,
+            contactPhone: snapshotContactPhone,
 
-          billingName: snapshotBillingName,
-          billingGst: snapshotBillingGst,
-          billingPan: snapshotBillingPan,
-          billingAddress: snapshotBillingAddress,
-          billingCity: snapshotBillingCity,
-          billingState: snapshotBillingState,
-          billingPinCode: snapshotBillingPinCode,
-          billingCountry: snapshotBillingCountry,
+            billingName: snapshotBillingName,
+            billingGst: snapshotBillingGst,
+            billingPan: snapshotBillingPan,
+            billingAddress: snapshotBillingAddress,
+            billingCity: snapshotBillingCity,
+            billingState: snapshotBillingState,
+            billingPinCode: snapshotBillingPinCode,
+            billingCountry: snapshotBillingCountry,
 
-          status: BookingStatus.PENDING_CHEQUE_VERIFICATION,
+            status: BookingStatus.PENDING_CHEQUE_VERIFICATION,
 
-          // No verified payment has been received yet.
-          paymentStatus: BookingPaymentStatus.UNPAID,
+            // No verified payment has been received yet.
+            paymentStatus: BookingPaymentStatus.UNPAID,
 
-          totalAmount: result.basePrice,
-          taxAmount: result.bookingTaxAmount,
-          grandTotal,
+            totalAmount: result.basePrice,
+            taxAmount: result.bookingTaxAmount,
+            grandTotal,
 
-          paidAmount,
-          balanceAmount,
+            paidAmount,
+            balanceAmount,
 
-          discountAmount: result.discountAmount,
-          discountType: input.discountType,
+            discountAmount: result.discountAmount,
+            discountType: input.discountType,
 
-          stalls: {
-            create: stalls.map((stall) => ({
-              stallId: stall.id,
-              price: new Prisma.Decimal(
-                stall.price.toString()
-              ),
-            })),
+            stalls: {
+              create: stalls.map((stall) => ({
+                stallId: stall.id,
+                price: new Prisma.Decimal(
+                  stall.price.toString()
+                ),
+              })),
+            },
+
           },
-          
-        },
-        include: {
-          company: {
-            include: {
-              users: true,
+          include: {
+            company: {
+              include: {
+                users: true,
+              },
+            },
+            exhibition: {
+              include: {
+                createdBy: true,
+              },
+            },
+            stalls: {
+              include: {
+                stall: true,
+              },
             },
           },
-          exhibition: {
-            include: {
-              createdBy: true,
-            },
-          },
-          stalls: {
-            include: {
-              stall: true,
-            },
-          },
-        },
-      });
+        });
 
-      // Step 5C: Create cheque payment as PENDING.
-      const paymentReference = generateReference(
-        'PAY',
-        10,
-        false
-      );
+        // Step 5C: Create cheque payment as PENDING.
+        const paymentReference = generateReference(
+          'PAY',
+          10,
+          false
+        );
 
-          const userSpcode = user?.spcode ||
-    (user?.userId
-      ? (
-          await tx.user.findUnique({
-            where: { id: user.userId },
-            select: { spcode: true },
-          })
-        )?.spcode
-      : null);
+        const userSpcode = user?.spcode ||
+          (user?.userId
+            ? (
+              await tx.user.findUnique({
+                where: { id: user.userId },
+                select: { spcode: true },
+              })
+            )?.spcode
+            : null);
 
-      const attributionTag = userSpcode
-        ? ` [${userSpcode}]`
-        : user?.userId
-          ? ` [ID:${user.userId.slice(-6)}]`
-        : '';
+        const attributionTag = userSpcode
+          ? ` [${userSpcode}]`
+          : user?.userId
+            ? ` [ID:${user.userId.slice(-6)}]`
+            : '';
         const paymentMethod = `CHEQUE${attributionTag}`;
         const paymentProvider = user?.role === 'STAFF' ? 'OFFLINE_STAFF' : 'OFFLINE_ADMIN';
         const chequeDetails = input.chequeDetails;
 
-      if (!chequeDetails) {
-        throw ApiError.badRequest(
-          'Cheque details are required for cheque payments.'
-        );
-      }
+        if (!chequeDetails) {
+          throw ApiError.badRequest(
+            'Cheque details are required for cheque payments.'
+          );
+        }
 
         const payment = await tx.payment.create({
           data: {
@@ -847,8 +848,8 @@ if (resultCash.emailData) {
             // Awaiting cheque verification
             status: PaymentStatus.PENDING,
 
-            provider:paymentProvider,
-            paymentMethod:paymentMethod,
+            provider: paymentProvider,
+            paymentMethod: paymentMethod,
             paymentMode: PaymentMode.CHEQUE,
 
             // Save cheque details
@@ -857,16 +858,16 @@ if (resultCash.emailData) {
             chequeDate: new Date(
               `${chequeDetails.chequeDate}T00:00:00.000Z`
             ),
-           referenceNote: input.referenceNote || null,
-            installmentType:"Cheque Pending",
+            referenceNote: input.referenceNote || null,
+            installmentType: "Cheque Pending",
             // Reminder date
             nextPaymentDate,
           },
         });
 
-      // Step 5F: Reserve stalls.
-      // Booking is pending verification, but the stalls are reserved.
-      const finalStallUpdate = await tx.stall.updateMany({
+        // Step 5F: Reserve stalls.
+        // Booking is pending verification, but the stalls are reserved.
+        const finalStallUpdate = await tx.stall.updateMany({
           where: {
             id: {
               in: input.stallIds,
@@ -886,18 +887,18 @@ if (resultCash.emailData) {
           );
         }
 
-      // Step 5G: Create or update payment reminder.
-      // Step 5G: Create or update payment reminder.
-      // Use the supplied date or default to 15 days from now.
-      //  If the user selects the full payment option for a cheque transaction, the booking balance will be equal to the grand total. In that case, we should not create a payment reminder. We only need to create a payment reminder when the user selects the partial payment option.
-       if(isPartialPayment){ 
-         try {
+        // Step 5G: Create or update payment reminder.
+        // Step 5G: Create or update payment reminder.
+        // Use the supplied date or default to 15 days from now.
+        //  If the user selects the full payment option for a cheque transaction, the booking balance will be equal to the grand total. In that case, we should not create a payment reminder. We only need to create a payment reminder when the user selects the partial payment option.
+        if (isPartialPayment) {
+          try {
             await updateBookingPaymentReminder(
               tx,
               booking.id,
               payment.id,
-             (payment.nextPaymentDate ??
-                    new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
+              (payment.nextPaymentDate ??
+                new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
               booking.balanceAmount
             );
           } catch (reminderErr: unknown) {
@@ -911,77 +912,77 @@ if (resultCash.emailData) {
               message
             );
           }
-       }
+        }
 
-      // Step 5H: Return booking and payment details.
-      return {
-        booking: booking,
-        payment,
-
-        data: {
-          bookingId:booking.id,
-          bookingReference: booking.bookingReference,
-
-          paymentId: payment.id,
-          paymentReference: payment.paymentReference,
-
-          paymentStatus: 'PENDING',
-          paymentMethod: 'CHEQUE',
-
-          bookingStatus: booking.status,
-
-          chequeAmount: chequeAmount.toString(),
-          paidAmount: paidAmount.toString(),
-          balanceAmount: balanceAmount.toString(),
-
-          paidAt: null,
-        },
-         // Data required for email and WhatsApp
-        emailData: {
-          booking,
+        // Step 5H: Return booking and payment details.
+        return {
+          booking: booking,
           payment,
-          invoice: null,
-          receipt:null,
 
-          // Actual cheque amount, not verified paid amount
-          paymentAmount: booking.paidAmount,
+          data: {
+            bookingId: booking.id,
+            bookingReference: booking.bookingReference,
 
-          // Balance remains unchanged until cheque approval
-          finalBalance: balanceAmount,
+            paymentId: payment.id,
+            paymentReference: payment.paymentReference,
 
-        },
-      };
-    },
-    {
-      timeout: 15000,
-    }
-  );
+            paymentStatus: 'PENDING',
+            paymentMethod: 'CHEQUE',
 
-  // Step 6: Send cheque pending approval notifications
-if (resultCheque.emailData) {
-  setImmediate(() => {
-    void PaymentNotificationService
-      .sendPaymentEmails(resultCheque.emailData)
-      .catch((err: unknown) => {
-        console.error(
-          'Cheque pending notification failed:',
-          err
-        );
+            bookingStatus: booking.status,
+
+            chequeAmount: chequeAmount.toString(),
+            paidAmount: paidAmount.toString(),
+            balanceAmount: balanceAmount.toString(),
+
+            paidAt: null,
+          },
+          // Data required for email and WhatsApp
+          emailData: {
+            booking,
+            payment,
+            invoice: null,
+            receipt: null,
+
+            // Actual cheque amount, not verified paid amount
+            paymentAmount: booking.paidAmount,
+
+            // Balance remains unchanged until cheque approval
+            finalBalance: balanceAmount,
+
+          },
+        };
+      },
+      {
+        timeout: 15000,
+      }
+    );
+
+    // Step 6: Send cheque pending approval notifications
+    if (resultCheque.emailData) {
+      setImmediate(() => {
+        void PaymentNotificationService
+          .sendPaymentEmails(resultCheque.emailData)
+          .catch((err: unknown) => {
+            console.error(
+              'Cheque pending notification failed:',
+              err
+            );
+          });
       });
-  });
-}
+    }
 
-// Step 7: Return response to frontend
-return {
-  success: true,
-  message:
-    'Cheque submitted successfully. Awaiting verification.',
-  data: resultCheque.data,
-};
-  
- }
+    // Step 7: Return response to frontend
+    return {
+      success: true,
+      message:
+        'Cheque submitted successfully. Awaiting verification.',
+      data: resultCheque.data,
+    };
 
- static calculate(
+  }
+
+  static calculate(
     stalls: Stall[],
     user: AuthenticatedRequest['user'],
     input: CreateBookingInput
@@ -1066,7 +1067,7 @@ return {
     // --------------------------------------------------
     // 4. Tax and Current Payable Calculation
     // --------------------------------------------------
-      const taxRate = new Prisma.Decimal('0.18');
+    const taxRate = new Prisma.Decimal('0.18');
 
     const discountedAmount = paymentBaseAmount.sub(discountAmount);
     const rawTax = discountedAmount.mul(taxRate).toNumber();
@@ -1103,63 +1104,63 @@ return {
     };
   }
 
-private static validateStalls(
-  stalls: Array<{
-    id: string;
-    stallNumber: string;
-    status: string;
-    heldUntil: Date | null;
-    heldByUserId?: string | null;
-    floorPlan: {
-      exhibitionId: string;
-    };
-  }>,
-  exhibitionId: string,
-  user: AuthenticatedRequest['user']
-) {
-  const canBookBlockedStalls = [
-    'ADMIN',
-    'SUPERADMIN',
-    'STAFF',
-  ].includes(user?.role ?? '');
+  private static validateStalls(
+    stalls: Array<{
+      id: string;
+      stallNumber: string;
+      status: string;
+      heldUntil: Date | null;
+      heldByUserId?: string | null;
+      floorPlan: {
+        exhibitionId: string;
+      };
+    }>,
+    exhibitionId: string,
+    user: AuthenticatedRequest['user']
+  ) {
+    const canBookBlockedStalls = [
+      'ADMIN',
+      'SUPERADMIN',
+      'STAFF',
+    ].includes(user?.role ?? '');
 
-  for (const stall of stalls) {
-    // Exhibition validation
-    if (stall.floorPlan.exhibitionId !== exhibitionId) {
-      throw ApiError.badRequest(
-        `Stall ${stall.stallNumber} does not belong to this exhibition event.`
-      );
-    }
-
-    // BOOKED_CONFIRMED is always unavailable
-    if (stall.status === 'BOOKED_CONFIRMED') {
-      throw ApiError.conflict(
-        `Stall ${stall.stallNumber} is already booked.`
-      );
-    }
-
-    // BLOCKED can be booked only by ADMIN/SUPERADMIN/STAFF
-    if (stall.status === 'BLOCKED' && !canBookBlockedStalls) {
-      throw ApiError.conflict(
-        `Stall ${stall.stallNumber} is blocked and cannot be booked.`
-      );
-    }
-
-    // Check active payment hold
-    if (stall.status === 'PAYMENT_PENDING' || stall.status === 'TEMPORARILY_HELD') {
-      const isHeldByThisUser = Boolean(stall.heldByUserId && stall.heldByUserId === user?.userId);
-      const isExpired =
-        !stall.heldUntil ||
-        stall.heldUntil.getTime() <= Date.now();
-
-      if (!isExpired && !isHeldByThisUser) {
-        throw ApiError.conflict(
-          `The selected stall #${stall.stallNumber} is not available for booking. Please choose an another stall.`
+    for (const stall of stalls) {
+      // Exhibition validation
+      if (stall.floorPlan.exhibitionId !== exhibitionId) {
+        throw ApiError.badRequest(
+          `Stall ${stall.stallNumber} does not belong to this exhibition event.`
         );
+      }
+
+      // BOOKED_CONFIRMED is always unavailable
+      if (stall.status === 'BOOKED_CONFIRMED') {
+        throw ApiError.conflict(
+          `Stall ${stall.stallNumber} is already booked.`
+        );
+      }
+
+      // BLOCKED can be booked only by ADMIN/SUPERADMIN/STAFF
+      if (stall.status === 'BLOCKED' && !canBookBlockedStalls) {
+        throw ApiError.conflict(
+          `Stall ${stall.stallNumber} is blocked and cannot be booked.`
+        );
+      }
+
+      // Check active payment hold
+      if (stall.status === 'PAYMENT_PENDING' || stall.status === 'TEMPORARILY_HELD') {
+        const isHeldByThisUser = Boolean(stall.heldByUserId && stall.heldByUserId === user?.userId);
+        const isExpired =
+          !stall.heldUntil ||
+          stall.heldUntil.getTime() <= Date.now();
+
+        if (!isExpired && !isHeldByThisUser) {
+          throw ApiError.conflict(
+            `The selected stall #${stall.stallNumber} is not available for booking. Please choose an another stall.`
+          );
+        }
       }
     }
   }
-}
   /**
    * Helper: Validates exhibition existence, published status, and booking window
    */
@@ -1236,716 +1237,716 @@ private static validateStalls(
   /**
    * CREATE BOOKING WITH STRICT CONCURRENCY & AUTHORITATIVE SERVER PRICING
    */
-static async createBooking(
-  user: AuthenticatedRequest['user'],
-  input: CreateBookingInput
-) {
-  // ==================================================
-  // 1. Validate exhibition booking window
-  // ==================================================
+  static async createBooking(
+    user: AuthenticatedRequest['user'],
+    input: CreateBookingInput
+  ) {
+    // ==================================================
+    // 1. Validate exhibition booking window
+    // ==================================================
 
-  const isPrivilegedUser = ['ADMIN', 'SUPERADMIN', 'STAFF'].includes(user?.role ?? '');
+    const isPrivilegedUser = ['ADMIN', 'SUPERADMIN', 'STAFF'].includes(user?.role ?? '');
 
-   if (!isPrivilegedUser && input.paymentMode && input.paymentMode !== 'ONLINE_RAZORPAY') {
+    if (!isPrivilegedUser && input.paymentMode && input.paymentMode !== 'ONLINE_RAZORPAY') {
       throw ApiError.forbidden(
         'You are not authorized to use this paymentMode.'
       );
     }
 
-  const exhibition = await BookingsService.validateExhibitionBookingWindow(
-    input.exhibitionId,
-    isPrivilegedUser
-  );
-
-  // ==================================================
-  // 2. Validate company
-  // ==================================================
-
-	  const company = await prisma.company.findUnique({
-    where: {
-      id: input.companyId,
-    },
-  });
-
-	  if (!company) {
-    throw ApiError.badRequest(
-      'Company not found. Please complete your Company Profile before making a stall booking.'
+    const exhibition = await BookingsService.validateExhibitionBookingWindow(
+      input.exhibitionId,
+      isPrivilegedUser
     );
-	  }
 
-	  if (user && !isPrivilegedUser && user.companyId !== input.companyId) {
-	    throw ApiError.forbidden('You can only create bookings for your own company.');
-	  }
+    // ==================================================
+    // 2. Validate company
+    // ==================================================
 
-  // ==================================================
-  // 2b. Staff Attribution — stamp company.spcode
-  //
-  // Staff users don't belong to exhibitor companies, so
-  // we track their bookings via company.spcode.
-  // Always stamp when acting user is STAFF, using their
-  // personal spcode (e.g. ST01) or a generic 'ST-STAFF'
-  // if the account has no spcode assigned yet.
-  // We only overwrite if the company doesn't already carry
-  // a staff-attributed spcode (startsWith 'ST').
-  // ==================================================
-  if (user?.role === 'STAFF') {
-    const staffSpcode = (user.spcode && user.spcode.trim()) ? user.spcode.trim() : 'ST-STAFF';
-    if (company.spcode !== staffSpcode) {
-      await prisma.company.update({
-        where: { id: company.id },
-        data: { spcode: staffSpcode },
-      });
-      company.spcode = staffSpcode;
-    }
-  } else if (user?.role === 'ADMIN' || user?.role === 'SUPERADMIN') {
-    const adminSpcode = (user.spcode && user.spcode.trim()) ? user.spcode.trim() : (user.role === 'SUPERADMIN' ? 'SA01' : 'AD01');
-    const currUpper = (company.spcode || '').toUpperCase();
-    if (!currUpper.startsWith('ST') && !currUpper.startsWith('SP') && currUpper !== adminSpcode.toUpperCase()) {
-      await prisma.company.update({
-        where: { id: company.id },
-        data: { spcode: adminSpcode },
-      });
-      company.spcode = adminSpcode;
-    }
-  }
-
-  // ==================================================
-  // 3. Get selected stalls
-  // ==================================================
-
-  const stalls = await prisma.stall.findMany({
-    where: {
-      id: {
-        in: input.stallIds,
+    const company = await prisma.company.findUnique({
+      where: {
+        id: input.companyId,
       },
-    },
-    include: {
-      floorPlan: true,
-    },
-  });
+    });
 
-  if (stalls.length !== input.stallIds.length) {
-    throw ApiError.notFound(
-      'One or more selected stalls were not found.'
-    );
-  }
-
-  // ==================================================
-  // 4. Validate stall exhibition
-  // ==================================================
-
-  for (const stall of stalls) {
-    if (stall.floorPlan.exhibitionId !== exhibition.id) {
+    if (!company) {
       throw ApiError.badRequest(
-        `Stall ${stall.id} does not belong to the selected exhibition.`
+        'Company not found. Please complete your Company Profile before making a stall booking.'
       );
     }
-  }
 
-  // ==================================================
-  // 5. Validate stall status
-  //
-	  // AVAILABLE          -> allow
-	  // TEMPORARILY_HELD   -> allow only for the same user
-	  // BLOCKED:
-	  // ADMIN/SUPERADMIN/STAFF -> allow
-	  // NORMAL USER            -> reject
-  // ==================================================
-
-	  const canBookBlockedStalls = isPrivilegedUser;
-
-  for (const stall of stalls) {
-    const isAvailable = stall.status === StallStatus.AVAILABLE;
-    const isHeldByUser =
-      (stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) &&
-      Boolean(stall.heldByUserId && user?.userId && stall.heldByUserId === user.userId);
-    const isExpiredHold =
-      (stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) &&
-      stall.heldUntil &&
-      stall.heldUntil.getTime() <= Date.now();
-    const isBlocked = stall.status === StallStatus.BLOCKED;
-
-    if (isAvailable || isHeldByUser || isExpiredHold) {
-      continue;
+    if (user && !isPrivilegedUser && user.companyId !== input.companyId) {
+      throw ApiError.forbidden('You can only create bookings for your own company.');
     }
 
-    if (isBlocked && canBookBlockedStalls) {
-      continue;
+    // ==================================================
+    // 2b. Staff Attribution — stamp company.spcode
+    //
+    // Staff users don't belong to exhibitor companies, so
+    // we track their bookings via company.spcode.
+    // Always stamp when acting user is STAFF, using their
+    // personal spcode (e.g. ST01) or a generic 'ST-STAFF'
+    // if the account has no spcode assigned yet.
+    // We only overwrite if the company doesn't already carry
+    // a staff-attributed spcode (startsWith 'ST').
+    // ==================================================
+    if (user?.role === 'STAFF') {
+      const staffSpcode = (user.spcode && user.spcode.trim()) ? user.spcode.trim() : 'ST-STAFF';
+      if (company.spcode !== staffSpcode) {
+        await prisma.company.update({
+          where: { id: company.id },
+          data: { spcode: staffSpcode },
+        });
+        company.spcode = staffSpcode;
+      }
+    } else if (user?.role === 'ADMIN' || user?.role === 'SUPERADMIN') {
+      const adminSpcode = (user.spcode && user.spcode.trim()) ? user.spcode.trim() : (user.role === 'SUPERADMIN' ? 'SA01' : 'AD01');
+      const currUpper = (company.spcode || '').toUpperCase();
+      if (!currUpper.startsWith('ST') && !currUpper.startsWith('SP') && currUpper !== adminSpcode.toUpperCase()) {
+        await prisma.company.update({
+          where: { id: company.id },
+          data: { spcode: adminSpcode },
+        });
+        company.spcode = adminSpcode;
+      }
     }
 
-    throw ApiError.conflict(
-      `The selected stall #${stall.stallNumber} is not available for booking. Please choose an another stall.`
+    // ==================================================
+    // 3. Get selected stalls
+    // ==================================================
+
+    const stalls = await prisma.stall.findMany({
+      where: {
+        id: {
+          in: input.stallIds,
+        },
+      },
+      include: {
+        floorPlan: true,
+      },
+    });
+
+    if (stalls.length !== input.stallIds.length) {
+      throw ApiError.notFound(
+        'One or more selected stalls were not found.'
+      );
+    }
+
+    // ==================================================
+    // 4. Validate stall exhibition
+    // ==================================================
+
+    for (const stall of stalls) {
+      if (stall.floorPlan.exhibitionId !== exhibition.id) {
+        throw ApiError.badRequest(
+          `Stall ${stall.id} does not belong to the selected exhibition.`
+        );
+      }
+    }
+
+    // ==================================================
+    // 5. Validate stall status
+    //
+    // AVAILABLE          -> allow
+    // TEMPORARILY_HELD   -> allow only for the same user
+    // BLOCKED:
+    // ADMIN/SUPERADMIN/STAFF -> allow
+    // NORMAL USER            -> reject
+    // ==================================================
+
+    const canBookBlockedStalls = isPrivilegedUser;
+
+    for (const stall of stalls) {
+      const isAvailable = stall.status === StallStatus.AVAILABLE;
+      const isHeldByUser =
+        (stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) &&
+        Boolean(stall.heldByUserId && user?.userId && stall.heldByUserId === user.userId);
+      const isExpiredHold =
+        (stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) &&
+        stall.heldUntil &&
+        stall.heldUntil.getTime() <= Date.now();
+      const isBlocked = stall.status === StallStatus.BLOCKED;
+
+      if (isAvailable || isHeldByUser || isExpiredHold) {
+        continue;
+      }
+
+      if (isBlocked && canBookBlockedStalls) {
+        continue;
+      }
+
+      throw ApiError.conflict(
+        `The selected stall #${stall.stallNumber} is not available for booking. Please choose an another stall.`
+      );
+    }
+
+    // ==================================================
+    // 6. Server-side price calculation
+    // ==================================================
+
+    const result = BookingsService.calculate(
+      stalls,
+      user,
+      input
     );
-  }
 
-  // ==================================================
-  // 6. Server-side price calculation
-  // ==================================================
-
-  const result = BookingsService.calculate(
-    stalls,
-    user,
-    input
-  );
-
-  // ==================================================
-  // 6b. Resolve Booking Snapshots (Phase 2.3)
-  //
-  // Captures the point-in-time representative contact details
-  // and legal billing entity details without modifying Company.
-  // User ID is strictly derived from verified database identity.
-  // Never pass an unverified or stale user ID that could violate Booking_userId_fkey.
-  // ==================================================
-  let dbUser: { id: string; name: string; phone: string | null; email: string } | null = null;
-  if (user?.userId) {
-    dbUser = await prisma.user.findUnique({
-      where: { id: user.userId },
-      select: { id: true, name: true, phone: true, email: true },
-    });
-  }
-
-  const snapshotContactPerson =
-    input.contactPerson?.trim() ||
-    company.contactPerson ||
-    (!isPrivilegedUser ? dbUser?.name : null) ||
-    'Authorized Representative';
-
-  const snapshotContactEmail =
-    input.contactEmail?.trim().toLowerCase() ||
-    company.email?.toLowerCase() ||
-    (!isPrivilegedUser ? (user?.email?.toLowerCase() || dbUser?.email?.toLowerCase()) : null) ||
-    company.email;
-
-  const snapshotContactPhone =
-    input.contactPhone?.trim() ||
-    company.mobile ||
-    (!isPrivilegedUser ? dbUser?.phone : null) ||
-    company.mobile;
-
-  const snapshotBillingName = input.billingName?.trim() || company.name;
-  const snapshotBillingGst = input.billingGst?.trim().toUpperCase() || company.gstNumber || null;
-  const snapshotBillingPan =
-    input.billingPan?.trim().toUpperCase() ||
-    company.panNumber ||
-    (snapshotBillingGst && snapshotBillingGst.length === 15 ? snapshotBillingGst.substring(2, 12).toUpperCase() : null);
-  const snapshotBillingAddress = input.billingAddress?.trim() || company.address;
-  const snapshotBillingCity = input.billingCity?.trim() || company.city;
-  const snapshotBillingState = input.billingState?.trim() || company.state;
-  const snapshotBillingPinCode = input.billingPinCode?.trim() || company.pinCode;
-  const snapshotBillingCountry = input.billingCountry?.trim() || company.country || 'India';
-
-  let bookingUserId: string | null = null;
-
-  if (!isPrivilegedUser && dbUser) {
-    bookingUserId = dbUser.id;
-  } else if (isPrivilegedUser) {
-    // When Admin or Staff fills in a booking for a client/exhibitor company,
-    // attribute the booking to the exhibitor user of that company rather than the staff/admin!
-    const matchedCompanyUser = await prisma.user.findFirst({
-      where: {
-        companyId: company.id,
-        role: 'CLIENT',
-        ...(snapshotContactEmail ? { email: { equals: snapshotContactEmail, mode: 'insensitive' as const } } : {}),
-      },
-      select: { id: true },
-    }) || await prisma.user.findFirst({
-      where: {
-        companyId: company.id,
-        role: 'CLIENT',
-      },
-      select: { id: true },
-    });
-
-    if (matchedCompanyUser) {
-      bookingUserId = matchedCompanyUser.id;
+    // ==================================================
+    // 6b. Resolve Booking Snapshots (Phase 2.3)
+    //
+    // Captures the point-in-time representative contact details
+    // and legal billing entity details without modifying Company.
+    // User ID is strictly derived from verified database identity.
+    // Never pass an unverified or stale user ID that could violate Booking_userId_fkey.
+    // ==================================================
+    let dbUser: { id: string; name: string; phone: string | null; email: string } | null = null;
+    if (user?.userId) {
+      dbUser = await prisma.user.findUnique({
+        where: { id: user.userId },
+        select: { id: true, name: true, phone: true, email: true },
+      });
     }
-  }
 
-  // ==================================================
-  // 7a. ADMIN DIRECT CONFIRM — bypass Razorpay entirely
-  // ==================================================
+    const snapshotContactPerson =
+      input.contactPerson?.trim() ||
+      company.contactPerson ||
+      (!isPrivilegedUser ? dbUser?.name : null) ||
+      'Authorized Representative';
 
-  const isPartialPayment = input.paymentType?.toUpperCase() === "PARTIAL";
+    const snapshotContactEmail =
+      input.contactEmail?.trim().toLowerCase() ||
+      company.email?.toLowerCase() ||
+      (!isPrivilegedUser ? (user?.email?.toLowerCase() || dbUser?.email?.toLowerCase()) : null) ||
+      company.email;
 
-  const nextPaymentDate =
-    isPartialPayment && input.paymentReminderDate
-      ? new Date(`${input.paymentReminderDate}T00:00:00.000Z`)
-      : null;
+    const snapshotContactPhone =
+      input.contactPhone?.trim() ||
+      company.mobile ||
+      (!isPrivilegedUser ? dbUser?.phone : null) ||
+      company.mobile;
 
+    const snapshotBillingName = input.billingName?.trim() || company.name;
+    const snapshotBillingGst = input.billingGst?.trim().toUpperCase() || company.gstNumber || null;
+    const snapshotBillingPan =
+      input.billingPan?.trim().toUpperCase() ||
+      company.panNumber ||
+      (snapshotBillingGst && snapshotBillingGst.length === 15 ? snapshotBillingGst.substring(2, 12).toUpperCase() : null);
+    const snapshotBillingAddress = input.billingAddress?.trim() || company.address;
+    const snapshotBillingCity = input.billingCity?.trim() || company.city;
+    const snapshotBillingState = input.billingState?.trim() || company.state;
+    const snapshotBillingPinCode = input.billingPinCode?.trim() || company.pinCode;
+    const snapshotBillingCountry = input.billingCountry?.trim() || company.country || 'India';
 
-  // Determine exact actor attribution and booking channel
-  let bookingSource: BookingSource = BookingSource.CLIENT_DIRECT;
-  if (user?.role === 'SUPERADMIN') {
-    bookingSource = BookingSource.SUPERADMIN_MANUAL;
-  } else if (user?.role === 'ADMIN') {
-    bookingSource = BookingSource.ADMIN_DIRECT;
-  } else if (user?.role === 'STAFF') {
-    bookingSource = BookingSource.STAFF_ASSISTED;
-  }
+    let bookingUserId: string | null = null;
 
-  const bookedByUserId = user?.userId || null;
+    if (!isPrivilegedUser && dbUser) {
+      bookingUserId = dbUser.id;
+    } else if (isPrivilegedUser) {
+      // When Admin or Staff fills in a booking for a client/exhibitor company,
+      // attribute the booking to the exhibitor user of that company rather than the staff/admin!
+      const matchedCompanyUser = await prisma.user.findFirst({
+        where: {
+          companyId: company.id,
+          role: 'CLIENT',
+          ...(snapshotContactEmail ? { email: { equals: snapshotContactEmail, mode: 'insensitive' as const } } : {}),
+        },
+        select: { id: true },
+      }) || await prisma.user.findFirst({
+        where: {
+          companyId: company.id,
+          role: 'CLIENT',
+        },
+        select: { id: true },
+      });
 
- const paymentMode = input.paymentMode?.toUpperCase();
-
-
-  // ==================================================
-  // 7. Generate booking reference (standard Razorpay flow)
-  // ==================================================
-
-  if (isPrivilegedUser && (paymentMode === 'CASH' || paymentMode === 'CHEQUE')) {
-    if(paymentMode==="CASH"){
-       const cashResult = await BookingsService.createCashBooking(
-    user,
-    input,
-    {
-      exhibition,
-      company,
-      stalls,
-      result,
-      bookingUserId,
-      bookedByUserId,
-      bookingSource,
-      snapshotContactPerson,
-      snapshotContactEmail,
-      snapshotContactPhone,
-
-      snapshotBillingName,
-      snapshotBillingGst,
-      snapshotBillingPan,
-      snapshotBillingAddress,
-      snapshotBillingCity,
-      snapshotBillingState,
-      snapshotBillingPinCode,
-      snapshotBillingCountry,
-
-      nextPaymentDate,
-    })
-       return cashResult
+      if (matchedCompanyUser) {
+        bookingUserId = matchedCompanyUser.id;
+      }
     }
-    if(paymentMode==="CHEQUE"){
+
+    // ==================================================
+    // 7a. ADMIN DIRECT CONFIRM — bypass Razorpay entirely
+    // ==================================================
+
+    const isPartialPayment = input.paymentType?.toUpperCase() === "PARTIAL";
+
+    const nextPaymentDate =
+      isPartialPayment && input.paymentReminderDate
+        ? new Date(`${input.paymentReminderDate}T00:00:00.000Z`)
+        : null;
+
+
+    // Determine exact actor attribution and booking channel
+    let bookingSource: BookingSource = BookingSource.CLIENT_DIRECT;
+    if (user?.role === 'SUPERADMIN') {
+      bookingSource = BookingSource.SUPERADMIN_MANUAL;
+    } else if (user?.role === 'ADMIN') {
+      bookingSource = BookingSource.ADMIN_DIRECT;
+    } else if (user?.role === 'STAFF') {
+      bookingSource = BookingSource.STAFF_ASSISTED;
+    }
+
+    const bookedByUserId = user?.userId || null;
+
+    const paymentMode = input.paymentMode?.toUpperCase();
+
+
+    // ==================================================
+    // 7. Generate booking reference (standard Razorpay flow)
+    // ==================================================
+
+    if (isPrivilegedUser && (paymentMode === 'CASH' || paymentMode === 'CHEQUE')) {
+      if (paymentMode === "CASH") {
+        const cashResult = await BookingsService.createCashBooking(
+          user,
+          input,
+          {
+            exhibition,
+            company,
+            stalls,
+            result,
+            bookingUserId,
+            bookedByUserId,
+            bookingSource,
+            snapshotContactPerson,
+            snapshotContactEmail,
+            snapshotContactPhone,
+
+            snapshotBillingName,
+            snapshotBillingGst,
+            snapshotBillingPan,
+            snapshotBillingAddress,
+            snapshotBillingCity,
+            snapshotBillingState,
+            snapshotBillingPinCode,
+            snapshotBillingCountry,
+
+            nextPaymentDate,
+          })
+        return cashResult
+      }
+      if (paymentMode === "CHEQUE") {
         const chequeResult = await BookingsService.createChequeBooking(
-    user,
-    input,
-    {
-      exhibition,
-      company,
-      stalls,
-      result,
-      bookingUserId,
-      bookedByUserId,
-      bookingSource,
-      snapshotContactPerson,
-      snapshotContactEmail,
-      snapshotContactPhone,
+          user,
+          input,
+          {
+            exhibition,
+            company,
+            stalls,
+            result,
+            bookingUserId,
+            bookedByUserId,
+            bookingSource,
+            snapshotContactPerson,
+            snapshotContactEmail,
+            snapshotContactPhone,
 
-      snapshotBillingName,
-      snapshotBillingGst,
-      snapshotBillingPan,
-      snapshotBillingAddress,
-      snapshotBillingCity,
-      snapshotBillingState,
-      snapshotBillingPinCode,
-      snapshotBillingCountry,
-      nextPaymentDate,
-      isPartialPayment
-    })
-    return chequeResult
+            snapshotBillingName,
+            snapshotBillingGst,
+            snapshotBillingPan,
+            snapshotBillingAddress,
+            snapshotBillingCity,
+            snapshotBillingState,
+            snapshotBillingPinCode,
+            snapshotBillingCountry,
+            nextPaymentDate,
+            isPartialPayment
+          })
+        return chequeResult
+      }
     }
-  }
 
-  const bookingRef = `BKG-2026-${crypto
-    .randomUUID()
-    .replace(/-/g, '')
-    .substring(0, 10)
-    .toUpperCase()}`;
+    const bookingRef = `BKG-2026-${crypto
+      .randomUUID()
+      .replace(/-/g, '')
+      .substring(0, 10)
+      .toUpperCase()}`;
 
-	  // ==================================================
-	  // 8. Assign a fresh hold timer for payment based on configured STALL_HOLD_DURATION_MINUTES
-	  // ==================================================
+    // ==================================================
+    // 8. Assign a fresh hold timer for payment based on configured STALL_HOLD_DURATION_MINUTES
+    // ==================================================
 
-	  const holdMinutes = env.STALL_HOLD_DURATION_MINUTES || 30;
-	  const holdUntil = new Date(Date.now() + holdMinutes * 60 * 1000);
+    const holdMinutes = env.STALL_HOLD_DURATION_MINUTES || 30;
+    const holdUntil = new Date(Date.now() + holdMinutes * 60 * 1000);
 
-  // ==================================================
-  // 9. DATABASE TRANSACTION
-  // ==================================================
+    // ==================================================
+    // 9. DATABASE TRANSACTION
+    // ==================================================
 
-  const transactionResult =
-    await prisma.$transaction(
-      async (tx) => {
-        // ----------------------------------------------
-        // Re-fetch stalls inside transaction
-        // ----------------------------------------------
+    const transactionResult =
+      await prisma.$transaction(
+        async (tx) => {
+          // ----------------------------------------------
+          // Re-fetch stalls inside transaction
+          // ----------------------------------------------
 
-        const currentStalls =
-          await tx.stall.findMany({
+          const currentStalls =
+            await tx.stall.findMany({
+              where: {
+                id: {
+                  in: input.stallIds,
+                },
+              },
+              include: {
+                floorPlan: true,
+              },
+            });
+
+          if (
+            currentStalls.length !==
+            input.stallIds.length
+          ) {
+            throw ApiError.notFound(
+              'One or more selected stalls no longer exist.'
+            );
+          }
+
+          // ----------------------------------------------
+          // Validate exhibition again
+          // ----------------------------------------------
+
+          for (const stall of currentStalls) {
+            if (
+              stall.floorPlan.exhibitionId !==
+              exhibition.id
+            ) {
+              throw ApiError.badRequest(
+                `Stall ${stall.id} does not belong to the selected exhibition.`
+              );
+            }
+          }
+
+          // ----------------------------------------------
+          // Validate current status again
+          //
+          // AVAILABLE
+          // PAYMENT_PENDING / TEMPORARILY_HELD for user or company
+          // BLOCKED for admin/staff
+          // ----------------------------------------------
+
+          const companyUsers = await tx.user.findMany({
+            where: { companyId: input.companyId },
+            select: { id: true },
+          });
+          const companyUserIds = companyUsers.map((u) => u.id);
+
+          for (const stall of currentStalls) {
+            const isAvailable = stall.status === StallStatus.AVAILABLE;
+            const isHeldByUserOrCompany =
+              (stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) &&
+              Boolean(stall.heldByUserId && ((user?.userId && stall.heldByUserId === user.userId) || (bookingUserId && stall.heldByUserId === bookingUserId) || companyUserIds.includes(stall.heldByUserId)));
+            const isExpiredHold =
+              (stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) &&
+              stall.heldUntil &&
+              stall.heldUntil.getTime() <= Date.now();
+            const isBlocked = stall.status === StallStatus.BLOCKED;
+
+            if (isAvailable || isHeldByUserOrCompany || isExpiredHold) {
+              continue;
+            }
+
+            if ((isBlocked || stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) && canBookBlockedStalls) {
+              continue;
+            }
+
+            throw ApiError.conflict(
+              `The selected stall #${stall.stallNumber} is not available for booking. Please choose an another stall.`
+            );
+          }
+
+          // ----------------------------------------------
+          // Atomically claim stalls for the payment window
+          // ----------------------------------------------
+          const stallUpdate = await tx.stall.updateMany({
             where: {
               id: {
                 in: input.stallIds,
               },
-            },
-            include: {
-              floorPlan: true,
-            },
-          });
-
-        if (
-          currentStalls.length !==
-          input.stallIds.length
-        ) {
-          throw ApiError.notFound(
-            'One or more selected stalls no longer exist.'
-          );
-        }
-
-        // ----------------------------------------------
-        // Validate exhibition again
-        // ----------------------------------------------
-
-        for (const stall of currentStalls) {
-          if (
-            stall.floorPlan.exhibitionId !==
-            exhibition.id
-          ) {
-            throw ApiError.badRequest(
-              `Stall ${stall.id} does not belong to the selected exhibition.`
-            );
-          }
-        }
-
-        // ----------------------------------------------
-        // Validate current status again
-        //
-        // AVAILABLE
-        // PAYMENT_PENDING / TEMPORARILY_HELD for user or company
-        // BLOCKED for admin/staff
-        // ----------------------------------------------
-
-        const companyUsers = await tx.user.findMany({
-          where: { companyId: input.companyId },
-          select: { id: true },
-        });
-        const companyUserIds = companyUsers.map((u) => u.id);
-
-        for (const stall of currentStalls) {
-          const isAvailable = stall.status === StallStatus.AVAILABLE;
-          const isHeldByUserOrCompany =
-            (stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) &&
-            Boolean(stall.heldByUserId && ((user?.userId && stall.heldByUserId === user.userId) || (bookingUserId && stall.heldByUserId === bookingUserId) || companyUserIds.includes(stall.heldByUserId)));
-          const isExpiredHold =
-            (stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) &&
-            stall.heldUntil &&
-            stall.heldUntil.getTime() <= Date.now();
-          const isBlocked = stall.status === StallStatus.BLOCKED;
-
-          if (isAvailable || isHeldByUserOrCompany || isExpiredHold) {
-            continue;
-          }
-
-          if ((isBlocked || stall.status === StallStatus.TEMPORARILY_HELD || stall.status === StallStatus.PAYMENT_PENDING) && canBookBlockedStalls) {
-            continue;
-          }
-
-          throw ApiError.conflict(
-            `The selected stall #${stall.stallNumber} is not available for booking. Please choose an another stall.`
-          );
-        }
-
-        // ----------------------------------------------
-        // Atomically claim stalls for the payment window
-        // ----------------------------------------------
-        const stallUpdate = await tx.stall.updateMany({
-          where: {
-            id: {
-              in: input.stallIds,
-            },
-            OR: [
-              { status: StallStatus.AVAILABLE },
-              {
-                status: { in: [StallStatus.TEMPORARILY_HELD, StallStatus.PAYMENT_PENDING] },
-                heldByUserId: { in: [...(user?.userId ? [user.userId] : []), ...(bookingUserId ? [bookingUserId] : []), ...companyUserIds] },
-              },
-              {
-                status: { in: [StallStatus.TEMPORARILY_HELD, StallStatus.PAYMENT_PENDING] },
-                heldUntil: { lte: new Date() },
-              },
-              ...(canBookBlockedStalls
-                ? [
+              OR: [
+                { status: StallStatus.AVAILABLE },
+                {
+                  status: { in: [StallStatus.TEMPORARILY_HELD, StallStatus.PAYMENT_PENDING] },
+                  heldByUserId: { in: [...(user?.userId ? [user.userId] : []), ...(bookingUserId ? [bookingUserId] : []), ...companyUserIds] },
+                },
+                {
+                  status: { in: [StallStatus.TEMPORARILY_HELD, StallStatus.PAYMENT_PENDING] },
+                  heldUntil: { lte: new Date() },
+                },
+                ...(canBookBlockedStalls
+                  ? [
                     { status: StallStatus.BLOCKED },
                     { status: StallStatus.TEMPORARILY_HELD },
                     { status: StallStatus.PAYMENT_PENDING },
                   ]
-                : []),
-            ],
-          },
-          data: {
-            status: StallStatus.PAYMENT_PENDING,
-            heldUntil: holdUntil,
-            heldByUserId: bookingUserId,
-          },
-        });
-
-        if (stallUpdate.count !== input.stallIds.length) {
-          throw ApiError.conflict(
-            'The selected stall is not available for booking. Please refresh the floor plan and choose an another stall.'
-          );
-        }
-
-        // Only cancel previous completely unpaid drafts (0 payment collected) when re-initiating checkout
-        await tx.booking.updateMany({
-          where: {
-            companyId: input.companyId,
-            exhibitionId: exhibition.id,
-            status: BookingStatus.PENDING_PAYMENT,
-            paidAmount: { lte: 0 },
-            stalls: {
-              some: {
-                stallId: { in: input.stallIds },
-              },
+                  : []),
+              ],
             },
-          },
-          data: {
-            status: BookingStatus.CANCELLED,
-          },
-        });
-
-        // ----------------------------------------------
-        // Create Booking
-        // ----------------------------------------------
-
-        const booking =
-          await tx.booking.create({
             data: {
-              bookingReference: bookingRef,
+              status: StallStatus.PAYMENT_PENDING,
+              heldUntil: holdUntil,
+              heldByUserId: bookingUserId,
+            },
+          });
+
+          if (stallUpdate.count !== input.stallIds.length) {
+            throw ApiError.conflict(
+              'The selected stall is not available for booking. Please refresh the floor plan and choose an another stall.'
+            );
+          }
+
+          // Only cancel previous completely unpaid drafts (0 payment collected) when re-initiating checkout
+          await tx.booking.updateMany({
+            where: {
               companyId: input.companyId,
               exhibitionId: exhibition.id,
-              userId: bookingUserId,
-              bookedByUserId,
-              bookingSource,
-
-              // Representative/Contact Details Snapshot (Phase 2.3)
-              contactPerson: snapshotContactPerson,
-              contactEmail: snapshotContactEmail,
-              contactPhone: snapshotContactPhone,
-
-              // Billing/Legal Details Snapshot (Phase 2.3)
-              billingName: snapshotBillingName,
-              billingGst: snapshotBillingGst,
-              billingPan: snapshotBillingPan,
-              billingAddress: snapshotBillingAddress,
-              billingCity: snapshotBillingCity,
-              billingState: snapshotBillingState,
-              billingPinCode: snapshotBillingPinCode,
-              billingCountry: snapshotBillingCountry,
-
               status: BookingStatus.PENDING_PAYMENT,
-              totalAmount: result.basePrice,
-              taxAmount: result.bookingTaxAmount,
-              grandTotal: result.grandTotal,
-              balanceAmount: result.grandTotal,
-              discountAmount: result.discountAmount,
-              discountType: input.discountType,
-              expiresAt: holdUntil,
-
+              paidAmount: { lte: 0 },
               stalls: {
-                create: currentStalls.map((stall) => ({
-                  stallId: stall.id,
-                  price: new Prisma.Decimal(stall.price.toString()),
-                })),
-              },
-            },
-
-            include: {
-              stalls: {
-                include: {
-                  stall: true,
+                some: {
+                  stallId: { in: input.stallIds },
                 },
               },
-              exhibition: true,
-              company: true,
-              user: {
-                select: { id: true, name: true, email: true, role: true, spcode: true },
-              },
-              bookedByUser: {
-                select: { id: true, name: true, email: true, role: true, spcode: true },
-              },
             },
-          });
-
-        // ----------------------------------------------
-        // Create Payment
-        //
-        // Razorpay order does not exist yet.
-        // ----------------------------------------------
-
-        const paymentReference =
-          `PAY-${crypto
-            .randomUUID()
-            .replace(/-/g, '')
-            .substring(0, 12)
-            .toUpperCase()}`;
-
-        const payment =
-          await tx.payment.create({
             data: {
-              paymentMethod:input.paymentMethod,
-              paymentReference,
-
-              bookingId:
-                booking.id,
-
-              amount:
-                result.payableAmount,
-
-              currency:
-                'INR',
-
-              status:
-                PaymentStatus.PENDING,
-
-              provider:"RAZORPAY",
-
-              razorpayOrderId:null,
-              nextPaymentDate,
-              paymentMode:PaymentMode.ONLINE_RAZORPAY,
-              referenceNote: input.referenceNote || null
+              status: BookingStatus.CANCELLED,
             },
           });
 
-        return {
-          booking,
-          payment,
-          currentStalls,
-        };
-      },
-      {
-        timeout: 10000,
-      }
-    );
+          // ----------------------------------------------
+          // Create Booking
+          // ----------------------------------------------
 
-  // ==================================================
-  // 10. Create Razorpay Order
-  // ==================================================
+          const booking =
+            await tx.booking.create({
+              data: {
+                bookingReference: bookingRef,
+                companyId: input.companyId,
+                exhibitionId: exhibition.id,
+                userId: bookingUserId,
+                bookedByUserId,
+                bookingSource,
 
-  const razorpayAmount =
-    result.payableAmount
-      .mul(100)
-      .toNumber();
+                // Representative/Contact Details Snapshot (Phase 2.3)
+                contactPerson: snapshotContactPerson,
+                contactEmail: snapshotContactEmail,
+                contactPhone: snapshotContactPhone,
 
-  let razorpayOrder;
+                // Billing/Legal Details Snapshot (Phase 2.3)
+                billingName: snapshotBillingName,
+                billingGst: snapshotBillingGst,
+                billingPan: snapshotBillingPan,
+                billingAddress: snapshotBillingAddress,
+                billingCity: snapshotBillingCity,
+                billingState: snapshotBillingState,
+                billingPinCode: snapshotBillingPinCode,
+                billingCountry: snapshotBillingCountry,
 
-  try {
-    razorpayOrder =
-      await razorpay.orders.create({
-        amount:
-          razorpayAmount,
+                status: BookingStatus.PENDING_PAYMENT,
+                totalAmount: result.basePrice,
+                taxAmount: result.bookingTaxAmount,
+                grandTotal: result.grandTotal,
+                balanceAmount: result.grandTotal,
+                discountAmount: result.discountAmount,
+                discountType: input.discountType,
+                expiresAt: holdUntil,
 
-        currency:
-          'INR',
+                stalls: {
+                  create: currentStalls.map((stall) => ({
+                    stallId: stall.id,
+                    price: new Prisma.Decimal(stall.price.toString()),
+                  })),
+                },
+              },
 
-        receipt:
-          transactionResult.booking
-            .bookingReference,
+              include: {
+                stalls: {
+                  include: {
+                    stall: true,
+                  },
+                },
+                exhibition: true,
+                company: true,
+                user: {
+                  select: { id: true, name: true, email: true, role: true, spcode: true },
+                },
+                bookedByUser: {
+                  select: { id: true, name: true, email: true, role: true, spcode: true },
+                },
+              },
+            });
 
-        notes: {
+          // ----------------------------------------------
+          // Create Payment
+          //
+          // Razorpay order does not exist yet.
+          // ----------------------------------------------
+
+          const paymentReference =
+            `PAY-${crypto
+              .randomUUID()
+              .replace(/-/g, '')
+              .substring(0, 12)
+              .toUpperCase()}`;
+
+          const payment =
+            await tx.payment.create({
+              data: {
+                paymentMethod: input.paymentMethod,
+                paymentReference,
+
+                bookingId:
+                  booking.id,
+
+                amount:
+                  result.payableAmount,
+
+                currency:
+                  'INR',
+
+                status:
+                  PaymentStatus.PENDING,
+
+                provider: "RAZORPAY",
+
+                razorpayOrderId: null,
+                nextPaymentDate,
+                paymentMode: PaymentMode.ONLINE_RAZORPAY,
+                referenceNote: input.referenceNote || null
+              },
+            });
+
+          return {
+            booking,
+            payment,
+            currentStalls,
+          };
+        },
+        {
+          timeout: 10000,
+        }
+      );
+
+    // ==================================================
+    // 10. Create Razorpay Order
+    // ==================================================
+
+    const razorpayAmount =
+      result.payableAmount
+        .mul(100)
+        .toNumber();
+
+    let razorpayOrder;
+
+    try {
+      razorpayOrder =
+        await razorpay.orders.create({
+          amount:
+            razorpayAmount,
+
+          currency:
+            'INR',
+
+          receipt:
+            transactionResult.booking
+              .bookingReference,
+
+          notes: {
+            bookingReference:
+              transactionResult.booking
+                .bookingReference,
+
+            bookingId:
+              transactionResult.booking.id,
+
+            paymentId:
+              transactionResult.payment.id,
+
+            exhibitionId:
+              input.exhibitionId,
+
+            companyId:
+              input.companyId,
+          },
+        });
+    } catch (_error) {
+
+      throw ApiError.internal(
+        'Payment gateway is currently unavailable. Please try again before the stall hold expires.'
+      );
+    }
+
+    // ==================================================
+    // 11. Save Razorpay Order ID
+    // ==================================================
+
+    try {
+      const paymentHoldExtension = new Date(Date.now() + 30 * 60 * 1000);
+      const [updatedPayment] = await prisma.$transaction([
+        prisma.payment.update({
+          where: {
+            id: transactionResult.payment.id,
+          },
+          data: {
+            razorpayOrderId: razorpayOrder.id,
+          },
+        }),
+        prisma.booking.update({
+          where: {
+            id: transactionResult.booking.id,
+          },
+          data: {
+            expiresAt: paymentHoldExtension,
+          },
+        }),
+        prisma.stall.updateMany({
+          where: {
+            id: { in: input.stallIds },
+          },
+          data: {
+            heldUntil: paymentHoldExtension,
+            status: StallStatus.PAYMENT_PENDING,
+          },
+        }),
+      ]);
+
+      // ==================================================
+      // 12. Return response
+      // ==================================================
+
+      return {
+        success: true,
+
+        message:
+          'Booking and payment order created successfully.',
+
+        data: {
+          bookingId:
+            transactionResult.booking.id,
+
           bookingReference:
             transactionResult.booking
               .bookingReference,
 
-          bookingId:
-            transactionResult.booking.id,
-
           paymentId:
-            transactionResult.payment.id,
+            updatedPayment.id,
 
-          exhibitionId:
-            input.exhibitionId,
+          razorpayOrderId:
+            razorpayOrder.id,
 
-          companyId:
-            input.companyId,
+          razorpayKeyId: env.RAZORPAY_API_KEY,
+
+          amount:
+            razorpayOrder.amount,
+
+          currency:
+            razorpayOrder.currency,
         },
-      });
-  } catch (_error) {
-   
-    throw ApiError.internal(
-      'Payment gateway is currently unavailable. Please try again before the stall hold expires.'
-    );
+      };
+    } catch (_error) {
+
+      throw ApiError.internal(
+        'Razorpay order was created, but we could not save the payment information. Please contact support.'
+      );
+    }
   }
-
-  // ==================================================
-  // 11. Save Razorpay Order ID
-  // ==================================================
-
-  try {
-    const paymentHoldExtension = new Date(Date.now() + 30 * 60 * 1000);
-    const [updatedPayment] = await prisma.$transaction([
-      prisma.payment.update({
-        where: {
-          id: transactionResult.payment.id,
-        },
-        data: {
-          razorpayOrderId: razorpayOrder.id,
-        },
-      }),
-      prisma.booking.update({
-        where: {
-          id: transactionResult.booking.id,
-        },
-        data: {
-          expiresAt: paymentHoldExtension,
-        },
-      }),
-      prisma.stall.updateMany({
-        where: {
-          id: { in: input.stallIds },
-        },
-        data: {
-          heldUntil: paymentHoldExtension,
-          status: StallStatus.PAYMENT_PENDING,
-        },
-      }),
-    ]);
-
-    // ==================================================
-    // 12. Return response
-    // ==================================================
-
-    return {
-      success: true,
-
-      message:
-        'Booking and payment order created successfully.',
-
-      data: {
-        bookingId:
-          transactionResult.booking.id,
-
-        bookingReference:
-          transactionResult.booking
-            .bookingReference,
-
-        paymentId:
-          updatedPayment.id,
-
-        razorpayOrderId:
-          razorpayOrder.id,
-
-        razorpayKeyId:env.RAZORPAY_API_KEY,
-
-        amount:
-          razorpayOrder.amount,
-
-        currency:
-          razorpayOrder.currency,
-      },
-    };
-  } catch (_error) {
-   
-    throw ApiError.internal(
-      'Razorpay order was created, but we could not save the payment information. Please contact support.'
-    );
-  }
-}
 
 
   static async getUserBookings(userOrCompanyId?: AuthenticatedRequest['user'] | string | null) {
@@ -1985,10 +1986,10 @@ static async createBooking(
             { userId: user.userId },
             ...(userEmail
               ? [
-                  {
-                    contactEmail: { equals: userEmail, mode: 'insensitive' as const },
-                  },
-                ]
+                {
+                  contactEmail: { equals: userEmail, mode: 'insensitive' as const },
+                },
+              ]
               : []),
           ],
         } as any,
@@ -2085,7 +2086,52 @@ static async createBooking(
       }
     }
 
+    await this.enrichOnlinePaymentsWithRazorpayDetails(booking.payments);
+
     return booking;
+  }
+
+  /**
+   * Backfill missing paymentMethod / bankName on historical Razorpay SUCCESS payments once on read.
+   */
+  private static async enrichOnlinePaymentsWithRazorpayDetails(payments: any[] = []) {
+    const candidates = payments.filter(
+      (p) =>
+        p?.status === 'SUCCESS' &&
+        (p.paymentMode === 'ONLINE_RAZORPAY' || p.provider === 'RAZORPAY') &&
+        p.razorpayPaymentId &&
+        (!p.paymentMethod || !p.bankName)
+    );
+
+    if (candidates.length === 0) return;
+
+    await Promise.all(
+      candidates.map(async (p) => {
+        try {
+          const rzpPayment = await razorpay.payments.fetch(p.razorpayPaymentId);
+          const { paymentMethod, bankName } = extractRazorpayPaymentDetails(rzpPayment);
+          const nextMethod = p.paymentMethod || paymentMethod;
+          const nextBank = p.bankName || bankName;
+
+          if (nextMethod !== p.paymentMethod || nextBank !== p.bankName) {
+            await prisma.payment.update({
+              where: { id: p.id },
+              data: {
+                paymentMethod: nextMethod,
+                bankName: nextBank,
+              },
+            });
+            p.paymentMethod = nextMethod;
+            p.bankName = nextBank;
+          }
+        } catch (err: any) {
+          console.warn(
+            `Non-fatal Razorpay detail lookup failed for payment ${p.id}:`,
+            err?.message || err
+          );
+        }
+      })
+    );
   }
 
   static async getPublicBookingSummary(bookingIdOrRef: string) {
@@ -2157,6 +2203,7 @@ static async createBooking(
             paymentMode: true,
             provider: true,
             paymentMethod: true,
+            bankName: true,
             transactionId: true,
             razorpayPaymentId: true,
             razorpayOrderId: true,
@@ -2197,6 +2244,8 @@ static async createBooking(
     });
 
     if (!booking) throw ApiError.notFound('Booking confirmation summary not found.');
+    await this.enrichOnlinePaymentsWithRazorpayDetails(booking.payments);
+
     return booking;
   }
 
@@ -2265,7 +2314,7 @@ static async createBooking(
 
     // Filter by payment method type (CASH vs ONLINE)
     if (paymentMethod && paymentMethod !== 'ALL') {
-            if (paymentMethod === 'CASH') {
+      if (paymentMethod === 'CASH') {
         andConditions.push({
           payments: {
             some: {
@@ -2418,7 +2467,7 @@ static async createBooking(
     }
 
     const where: Prisma.BookingWhereInput = andConditions.length > 0 ? { AND: andConditions } : {};
- 
+
     const [bookings, total, aggregate, totalStallsCount] = await Promise.all([
       prisma.booking.findMany({
         where,
