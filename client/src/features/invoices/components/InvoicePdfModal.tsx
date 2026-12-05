@@ -34,6 +34,7 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const pdfCanvasContainerRef = useRef<HTMLDivElement>(null);
   const [mobileRenderLoading, setMobileRenderLoading] = useState(false);
@@ -104,7 +105,7 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [isOpen, targetIdOrReference, isReceipt]);
+  }, [isOpen, targetIdOrReference, isReceipt, retryCount]);
     // Render full visual invoice on mobile devices using Canvas
   useEffect(() => {
     if (!isMobile || !pdfUrl || !isOpen) return;
@@ -301,10 +302,12 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
               </div>
               <div className="text-center space-y-1">
                 <p className="font-bold text-sm text-slate-800 dark:text-slate-200">
-                  Loading Official Tax Invoice & Bill PDF...
+                  {isReceipt ? 'Loading Payment Bill / Receipt PDF...' : 'Loading Official Tax Invoice & Bill PDF...'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm">
-                  Rendering exact layout with GSTIN breakdown, HSN/SAC codes, and authorized verification.
+                  {isReceipt
+                    ? 'Preparing payment receipt details, payment mode verification, and formatting.'
+                    : 'Rendering exact layout with GSTIN breakdown, HSN/SAC codes, and authorized verification.'}
                 </p>
               </div>
             </div>
@@ -315,7 +318,7 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
               </div>
               <div className="space-y-1 max-w-md">
                 <h3 className="font-bold text-base text-slate-900 dark:text-slate-100">
-                  Unable to Preview Tax Invoice
+                  {isReceipt ? 'Unable to Preview Payment Bill' : 'Unable to Preview Tax Invoice'}
                 </h3>
                 <p className="text-xs text-rose-600 dark:text-rose-400">
                   {error}
@@ -327,7 +330,7 @@ export const InvoicePdfModal: React.FC<InvoicePdfModalProps> = ({
                   size="sm"
                   onClick={() => {
                     setError(null);
-                    setLoading(true);
+                    setRetryCount((c) => c + 1);
                   }}
                   leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
                 >
