@@ -54,19 +54,31 @@ static buildReceiptPdfData(
   booking: any,
   payment: any
 ): ReceiptPdfData {
-const logoPath = path.join( process.cwd(), 'assets', 'logo.png' );
+  let logoBase64: string | undefined;
+  try {
+    const candidatePaths = [
+      path.join(process.cwd(), 'assets', 'logo.png'),
+      path.join(process.cwd(), 'server', 'assets', 'logo.png'),
+      ...(typeof __dirname !== 'undefined' ? [path.resolve(__dirname, '../../assets/logo.png')] : []),
+    ];
+    const logoPath = candidatePaths.find((p) => fs.existsSync(p));
+    if (logoPath) {
+      const logoData = fs.readFileSync(logoPath);
+      logoBase64 = `data:image/png;base64,${logoData.toString('base64')}`;
+    }
+  } catch (err) {
+    console.warn('Receipt logo image could not be loaded, falling back to text header:', err);
+  }
 
-const logoData = fs.readFileSync(logoPath);
-const logoBase64 = `data:image/png;base64,${logoData.toString('base64')}`;
-
-  const amount = Number(payment.amount || 0);
+  const amount = Number(payment?.amount ?? receipt?.grandTotal ?? 0);
+  const rawDate = payment?.createdAt ?? receipt?.createdAt;
 
   return {
     logoDataUrl:logoBase64,
     receiptNumber: receipt.receiptNumber,
 
-    receiptDate: payment.createdAt
-      ? new Date(payment.createdAt)
+    receiptDate: rawDate
+      ? new Date(rawDate)
       : new Date(),
 
     company: {
@@ -82,23 +94,23 @@ const logoBase64 = `data:image/png;base64,${logoData.toString('base64')}`;
     },
 
     paymentInfo: {
-      paymentReference: payment.paymentReference || '',
+      paymentReference: payment?.paymentReference || '',
 
       paymentMode:
-        payment.paymentMode ||
-        payment.provider ||
-        payment.paymentMethod ||
+        payment?.paymentMode ||
+        payment?.provider ||
+        payment?.paymentMethod ||
         '',
 
     amount,
         // Cheque Details
-     chequeNumber: payment.chequeNumber || '',
+     chequeNumber: payment?.chequeNumber || '',
 
-     chequeDate: payment.chequeDate
+     chequeDate: payment?.chequeDate
       ? new Date(payment.chequeDate)
       : undefined,
 
-      bankName: payment.bankName || '',
+      bankName: payment?.bankName || '',
     },
 
     amountInWords: numberToIndianWords(amount),
