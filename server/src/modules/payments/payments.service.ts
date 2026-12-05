@@ -11,6 +11,7 @@ import { updateBookingPaymentReminder } from '../../services/paymentReminder.ser
 import { PaymentNotificationService } from '../../services/paymentNotification.service.js'
 import { formatDateDMY } from '../../utils/dateHelper.js';
 import { BookingsService } from '../bookings/bookings.service.js';
+import { extractRazorpayPaymentDetails } from '../../utils/razorpayDetails.js';
 export class PaymentsService {
 
 
@@ -570,6 +571,9 @@ export class PaymentsService {
         // ATOMIC PAYMENT STATE CHANGE
         // =====================================================
 
+        const { paymentMethod: rzpMethod, bankName: rzpBankDetails } =
+          extractRazorpayPaymentDetails(razorpayPayment);
+
         const paymentUpdate =
           await tx.payment.updateMany({
             where: {
@@ -584,6 +588,8 @@ export class PaymentsService {
                 currentPayment.transactionId || data.razorpay_payment_id,
               razorpaySignature:
                 data.razorpay_signature,
+              paymentMethod: rzpMethod,
+              bankName: currentPayment.bankName || rzpBankDetails,
               paidAt: new Date(),
               installmentType: bookingIsFullyPaid ? "FULL_PAID" : `PARTIAL_PAID|DUE${formatDateDMY(currentPayment?.nextPaymentDate)}`
             },
