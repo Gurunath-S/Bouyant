@@ -334,7 +334,7 @@ export const router = createBrowserRouter([
       {
         path: 'workspace/users',
         element: (
-          <ProtectedRoute allowedRoles={['SUPERADMIN', 'ADMIN', 'STAFF']} requiredPage="governance">
+          <ProtectedRoute allowedRoles={['SUPERADMIN', 'ADMIN']} requiredPage="governance">
             <SuperAdminUsersPage />
           </ProtectedRoute>
         ),
@@ -342,7 +342,7 @@ export const router = createBrowserRouter([
       {
         path: 'workspace/users/:id',
         element: (
-          <ProtectedRoute allowedRoles={['SUPERADMIN', 'ADMIN', 'STAFF']} requiredPage="governance">
+          <ProtectedRoute allowedRoles={['SUPERADMIN', 'ADMIN']} requiredPage="governance">
             <UserGovernanceDetailPage />
           </ProtectedRoute>
         ),

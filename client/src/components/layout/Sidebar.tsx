@@ -62,7 +62,7 @@ useEffect(() => {
     { to: '/exhibitions', label: 'Browse Exhibitions', icon: Calendar },
     { to: '/my-bookings', label: 'My Bookings', icon: BookmarkCheck },
     { to: '/my-company', label: 'My Company Profile', icon: Building2 },
-    { to: '/invoices', label: 'Invoices', icon: FileText },
+    { to: '/invoices', label: 'Invoices & Receipts', icon: FileText },
   ];
 
   // Master catalog of internal staff/admin navigation items mapped to granular page permissions
@@ -108,7 +108,7 @@ useEffect(() => {
     {
       pageId: 'payments',
       to: '/workspace/payments',
-      label: 'Payments & Billing',
+      label: 'Payments & Invoices',
       icon: CreditCard,
     },
     {
