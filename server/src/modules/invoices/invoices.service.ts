@@ -3,9 +3,122 @@ import { ApiError } from '../../utils/apiError.js';
 import { InvoicePdfService } from '../../services/InvoicePdfService.js';
 import { normalizePagination } from '../../utils/pagination.js';
 import { TokenPayload } from '../../utils/jwt.js';
-import { hasUserPermission, Permissions } from '../../config/permissions.js';
+import { canStaffAccessBooking } from '../../config/permissions.js';
+import { generateNextInvoiceNumber } from '../../utils/invoiceNumber.js';
+
+const invoiceDetailInclude = {
+  company: true,
+  payment: true,
+  booking: {
+    include: {
+      stalls: { include: { stall: true } },
+      exhibition: true,
+      payments: {
+        where: { status: 'SUCCESS' as const },
+        orderBy: { createdAt: 'asc' as const },
+      },
+      invoices: {
+        orderBy: { createdAt: 'desc' as const },
+      },
+    },
+  },
+} as const;
 
 export class InvoicesService {
+  /**
+   * Enforce role and tenant isolation for invoice & invoice PDF lookups.
+   */
+  private static async assertInvoiceAccess(
+    user: TokenPayload | undefined,
+    booking: any,
+    invoiceCompanyId?: string | null
+  ) {
+    if (!user) return;
+    if (user.role === 'SUPERADMIN' || user.role === 'ADMIN') return;
+
+    if (user.role === 'STAFF') {
+      if (!canStaffAccessBooking(user, booking)) {
+        throw ApiError.forbidden('Not authorized to access this invoice.');
+      }
+      return;
+    }
+
+    if (user.role === 'CLIENT') {
+      let userCompanyId = user.companyId;
+      if (!userCompanyId && user.userId) {
+        const dbUser = await prisma.user.findUnique({
+          where: { id: user.userId },
+          select: { companyId: true },
+        });
+        userCompanyId = dbUser?.companyId || null;
+      }
+
+      if (
+        !userCompanyId ||
+        (invoiceCompanyId !== userCompanyId &&
+          booking?.companyId !== userCompanyId &&
+          booking?.userId !== user.userId)
+      ) {
+        throw ApiError.forbidden('Not authorized to access this invoice.');
+      }
+      return;
+    }
+
+    throw ApiError.forbidden('Not authorized to access this invoice.');
+  }
+
+  /**
+   * Auto-create a sequential invoice row inside a race-safe transaction for a settled booking.
+   */
+  private static async createSettledInvoiceForBooking(
+    booking: any,
+    paymentId: string | null
+  ) {
+    const isBookingFullyPaid =
+      booking.paymentStatus === 'PAID_FULL' && Number(booking.balanceAmount || 0) <= 0;
+    if (!isBookingFullyPaid) {
+      throw ApiError.badRequest(
+        'Official Tax Invoice is only generated after full payment is completed.'
+      );
+    }
+
+    try {
+      return await prisma.$transaction(async (tx) => {
+        if (paymentId) {
+          const existing = await tx.invoice.findUnique({
+            where: { paymentId },
+            include: invoiceDetailInclude,
+          });
+          if (existing) return existing;
+        }
+
+        const { financialYear, invoiceNumber } = await generateNextInvoiceNumber(tx);
+        return await tx.invoice.create({
+          data: {
+            invoiceNumber,
+            financialYear,
+            bookingId: booking.id,
+            companyId: booking.companyId,
+            paymentId,
+            totalAmount: booking.totalAmount,
+            taxAmount: booking.taxAmount,
+            grandTotal: booking.grandTotal,
+            status: 'PAID',
+          },
+          include: invoiceDetailInclude,
+        });
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002' && paymentId) {
+        return await prisma.invoice.findUnique({
+          where: { paymentId },
+          include: invoiceDetailInclude,
+        });
+      }
+      throw err;
+    }
+  }
+
   static async getInvoiceById(identifier: string, user?: TokenPayload) {
     // 1. Direct match by Invoice ID, Invoice Number, or Payment ID / Reference
     let invoice: any = await prisma.invoice.findFirst({
@@ -18,23 +131,8 @@ export class InvoicesService {
           { payment: { paymentReference: identifier } },
         ],
       } as any,
-      include: {
-        company: true,
-        payment: true,
-        booking: {
-          include: {
-            stalls: { include: { stall: true } },
-            exhibition: true,
-            payments: {
-              where: { status: 'SUCCESS' },
-              orderBy: { createdAt: 'asc' },
-            },
-            invoices: {
-              orderBy: { createdAt: 'desc' },
-            },
-          },
-        },
-      },
+      orderBy: { createdAt: 'desc' },
+      include: invoiceDetailInclude,
     });
 
     // 2. If not found, check if identifier matches a Payment directly
@@ -84,44 +182,8 @@ export class InvoicesService {
         if (payment.invoice) {
           invoice = payment.invoice;
         } else if (payment.status === 'SUCCESS' && payment.booking) {
-          const isBookingFullyPaid =
-            payment.booking.paymentStatus === 'PAID_FULL' &&
-            Number(payment.booking.balanceAmount || 0) <= 0;
-          if (!isBookingFullyPaid) {
-            throw ApiError.badRequest(
-              'Official Tax Invoice is only generated after full payment is completed.'
-            );
-          }
-
-          // Auto-generate official tax invoice for fully settled booking
-          const invoiceNum = `INV-${Date.now().toString().slice(-6)}`;
-          invoice = await prisma.invoice.create({
-            data: {
-              invoiceNumber: invoiceNum,
-              bookingId: payment.booking.id,
-              companyId: payment.booking.companyId,
-              paymentId: payment.id,
-              totalAmount: payment.booking.totalAmount,
-              taxAmount: payment.booking.taxAmount,
-              grandTotal: payment.booking.grandTotal,
-              status: 'PAID',
-            },
-            include: {
-              company: true,
-              payment: true,
-              booking: {
-                include: {
-                  stalls: { include: { stall: true } },
-                  exhibition: true,
-                  payments: {
-                    where: { status: 'SUCCESS' },
-                    orderBy: { createdAt: 'asc' },
-                  },
-                  invoices: true,
-                },
-              },
-            },
-          });
+          await this.assertInvoiceAccess(user, payment.booking, payment.booking.companyId);
+          invoice = await this.createSettledInvoiceForBooking(payment.booking, payment.id);
         }
       }
     }
@@ -169,44 +231,11 @@ export class InvoicesService {
             },
           });
         } else {
-          const isBookingFullyPaid =
-            booking.paymentStatus === 'PAID_FULL' &&
-            Number(booking.balanceAmount || 0) <= 0;
-          if (!isBookingFullyPaid) {
-            throw ApiError.badRequest(
-              'Official Tax Invoice is only generated after full payment is completed.'
-            );
-          }
-
-          // Auto-generate invoice for fully settled booking
-          const invoiceNum = `INV-${Date.now().toString().slice(-6)}`;
-          invoice = await prisma.invoice.create({
-            data: {
-              invoiceNumber: invoiceNum,
-              bookingId: booking.id,
-              companyId: booking.companyId,
-              paymentId: booking.payments?.[0]?.id || null,
-              totalAmount: booking.totalAmount,
-              taxAmount: booking.taxAmount,
-              grandTotal: booking.grandTotal,
-              status: 'PAID',
-            },
-            include: {
-              company: true,
-              payment: true,
-              booking: {
-                include: {
-                  stalls: { include: { stall: true } },
-                  exhibition: true,
-                  payments: {
-                    where: { status: 'SUCCESS' },
-                    orderBy: { createdAt: 'asc' },
-                  },
-                  invoices: true,
-                },
-              },
-            },
-          });
+          await this.assertInvoiceAccess(user, booking, booking.companyId);
+          invoice = await this.createSettledInvoiceForBooking(
+            booking,
+            booking.payments?.[0]?.id || null
+          );
         }
       }
     }
@@ -216,39 +245,12 @@ export class InvoicesService {
     }
 
     // Enforce authorization and tenant isolation if user context is provided
-    if (user) {
-      const isPrivileged =
-        user.role === 'SUPERADMIN' ||
-        user.role === 'ADMIN' ||
-        user.role === 'STAFF' ||
-        hasUserPermission(user, Permissions.INVOICE_MANAGE);
-
-      if (!isPrivileged) {
-        if (user.role === 'CLIENT') {
-          let userCompanyId = user.companyId;
-          if (!userCompanyId && user.userId) {
-            const dbUser = await prisma.user.findUnique({
-              where: { id: user.userId },
-              select: { companyId: true },
-            });
-            userCompanyId = dbUser?.companyId || null;
-          }
-
-          const invoiceBooking = (invoice as any).booking;
-          if (
-            !userCompanyId ||
-            (invoice.companyId !== userCompanyId &&
-              invoiceBooking?.companyId !== userCompanyId &&
-              invoiceBooking?.userId !== user.userId)
-          ) {
-            throw ApiError.forbidden('Not authorized to access this invoice.');
-          }
-        } else {
-          // Any other unprivileged role
-          throw ApiError.forbidden('Not authorized to access this invoice.');
-        }
-      }
-    }
+    const invoiceBooking = (invoice as any).booking;
+    await this.assertInvoiceAccess(
+      user,
+      invoiceBooking ? { ...invoiceBooking, company: invoiceBooking.company ?? invoice.company } : null,
+      invoice.companyId
+    );
 
     return invoice;
   }

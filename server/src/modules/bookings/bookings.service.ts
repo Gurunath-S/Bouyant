@@ -12,6 +12,8 @@ import { updateBookingPaymentReminder } from '../../services/paymentReminder.ser
 import { PaymentNotificationService } from '../../services/paymentNotification.service.js';
 import { formatDateDMY } from '../../utils/dateHelper.js';
 import { extractRazorpayPaymentDetails } from '../../utils/razorpayDetails.js';
+import { canStaffAccessBooking } from '../../config/permissions.js';
+import { generateNextInvoiceNumber } from '../../utils/invoiceNumber.js';
 export class BookingsService {
   /**
    * CREATE BOOKING WITH STRICT CONCURRENCY & AUTHORITATIVE SERVER PRICING
@@ -189,7 +191,7 @@ export class BookingsService {
     payment: Payment,
     paymentAmount: Prisma.Decimal
   ) {
-    const invoiceNumber = `INV-${Date.now()}`;
+    const { financialYear, invoiceNumber } = await generateNextInvoiceNumber(tx);
 
     const isFullPayment = paymentAmount.equals(new Prisma.Decimal(booking.grandTotal.toString()));
 
@@ -201,10 +203,10 @@ export class BookingsService {
 
     const taxAmount = paymentAmount.minus(totalAmount);
 
-
     return await tx.invoice.create({
       data: {
         invoiceNumber,
+        financialYear,
         bookingId: booking.id,
         paymentId: payment.id,
         companyId: booking.companyId,
@@ -1104,63 +1106,6 @@ export class BookingsService {
     };
   }
 
-  private static validateStalls(
-    stalls: Array<{
-      id: string;
-      stallNumber: string;
-      status: string;
-      heldUntil: Date | null;
-      heldByUserId?: string | null;
-      floorPlan: {
-        exhibitionId: string;
-      };
-    }>,
-    exhibitionId: string,
-    user: AuthenticatedRequest['user']
-  ) {
-    const canBookBlockedStalls = [
-      'ADMIN',
-      'SUPERADMIN',
-      'STAFF',
-    ].includes(user?.role ?? '');
-
-    for (const stall of stalls) {
-      // Exhibition validation
-      if (stall.floorPlan.exhibitionId !== exhibitionId) {
-        throw ApiError.badRequest(
-          `Stall ${stall.stallNumber} does not belong to this exhibition event.`
-        );
-      }
-
-      // BOOKED_CONFIRMED is always unavailable
-      if (stall.status === 'BOOKED_CONFIRMED') {
-        throw ApiError.conflict(
-          `Stall ${stall.stallNumber} is already booked.`
-        );
-      }
-
-      // BLOCKED can be booked only by ADMIN/SUPERADMIN/STAFF
-      if (stall.status === 'BLOCKED' && !canBookBlockedStalls) {
-        throw ApiError.conflict(
-          `Stall ${stall.stallNumber} is blocked and cannot be booked.`
-        );
-      }
-
-      // Check active payment hold
-      if (stall.status === 'PAYMENT_PENDING' || stall.status === 'TEMPORARILY_HELD') {
-        const isHeldByThisUser = Boolean(stall.heldByUserId && stall.heldByUserId === user?.userId);
-        const isExpired =
-          !stall.heldUntil ||
-          stall.heldUntil.getTime() <= Date.now();
-
-        if (!isExpired && !isHeldByThisUser) {
-          throw ApiError.conflict(
-            `The selected stall #${stall.stallNumber} is not available for booking. Please choose an another stall.`
-          );
-        }
-      }
-    }
-  }
   /**
    * Helper: Validates exhibition existence, published status, and booking window
    */
@@ -2065,10 +2010,13 @@ export class BookingsService {
         }
       } else {
         const user = userOrCompanyId;
-        const isPrivileged =
-          user.role === 'ADMIN' || user.role === 'SUPERADMIN' || user.role === 'STAFF';
+        const isGlobalAdmin = user.role === 'ADMIN' || user.role === 'SUPERADMIN';
 
-        if (!isPrivileged) {
+        if (user.role === 'STAFF') {
+          if (!canStaffAccessBooking(user, booking)) {
+            throw ApiError.forbidden('Not authorized to access this booking record.');
+          }
+        } else if (!isGlobalAdmin) {
           const isCompanyMatch = Boolean(user.companyId && booking.companyId === user.companyId);
           const userEmail = user.email?.trim().toLowerCase();
           const bookingEmail = booking.contactEmail?.trim().toLowerCase();
@@ -2624,6 +2572,7 @@ export class BookingsService {
       include: {
         stalls: { include: { stall: true } },
         payments: true,
+        company: { select: { spcode: true } },
       },
     });
 
@@ -2640,9 +2589,15 @@ export class BookingsService {
       };
     }
 
-    // Only allow cancellation of unconfirmed bookings, OR if user is ADMIN / SUPERADMIN / STAFF
+    // Only allow cancellation of unconfirmed bookings, OR if user is ADMIN / SUPERADMIN / owning STAFF
     const isPrivileged =
-      user?.role === 'ADMIN' || user?.role === 'SUPERADMIN' || user?.role === 'STAFF';
+      user?.role === 'ADMIN' ||
+      user?.role === 'SUPERADMIN' ||
+      (user?.role === 'STAFF' && canStaffAccessBooking(user, booking));
+
+    if (user?.role === 'STAFF' && !canStaffAccessBooking(user, booking)) {
+      throw ApiError.forbidden('You do not have permission to cancel this booking.');
+    }
 
     // Check ownership before status checks so unauthorized users get 403 Forbidden instead of 400 Bad Request
     if (user && !isPrivileged) {
@@ -2792,6 +2747,7 @@ export class BookingsService {
       include: {
         stalls: { include: { stall: true } },
         payments: true,
+        company: { select: { spcode: true } },
       },
     });
 
