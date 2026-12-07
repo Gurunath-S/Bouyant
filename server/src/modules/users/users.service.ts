@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../../config/db.js';
 import { ApiError } from '../../utils/apiError.js';
 import { UserRole } from '@prisma/client';
-import { ROLE_PERMISSIONS, DEFAULT_ROLE_PAGE_ACCESS } from '../../config/permissions.js';
+import { ROLE_PERMISSIONS, DEFAULT_ROLE_PAGE_ACCESS, sanitizeRolePageAccess } from '../../config/permissions.js';
 import {
   CreateUserInput,
   CreateAdminInput,
@@ -626,10 +626,11 @@ export class UsersService {
 
     const passwordHash = await bcrypt.hash(input.password, 10);
     const targetRole = input.role as UserRole;
-    const pageAccess =
+    const rawPageAccess =
       input.pageAccess && input.pageAccess.length > 0
         ? input.pageAccess
         : DEFAULT_ROLE_PAGE_ACCESS[targetRole] || [];
+    const pageAccess = sanitizeRolePageAccess(targetRole, rawPageAccess);
 
     const user = await prisma.user.create({
       data: {
@@ -748,6 +749,14 @@ export class UsersService {
       passwordHash = await bcrypt.hash(cleanPassword, 10);
     }
 
+    const nextRole = input.role ? (input.role as UserRole) : user.role;
+    const nextPageAccess =
+      input.pageAccess !== undefined
+        ? sanitizeRolePageAccess(nextRole, input.pageAccess)
+        : nextRole === 'STAFF' && Array.isArray(user.pageAccess)
+        ? sanitizeRolePageAccess(nextRole, user.pageAccess)
+        : undefined;
+
     const updated = await prisma.user.update({
       where: { id },
       data: {
@@ -757,7 +766,7 @@ export class UsersService {
         phone: input.phone !== undefined ? (input.phone ? input.phone.trim() : null) : undefined,
         spcode,
         role: input.role ? (input.role as UserRole) : undefined,
-        pageAccess: input.pageAccess !== undefined ? input.pageAccess : undefined,
+        pageAccess: nextPageAccess,
         passwordHash: passwordHash || undefined,
       },
       select: {
@@ -794,8 +803,11 @@ export class UsersService {
       },
     });
 
-    // If client user belongs to a company, sync contact details so company and bookings reflect the edit
-    if (user.companyId) {
+    // If client user belongs to a company and contact fields changed, sync linked company
+    if (
+      user.companyId &&
+      (input.name !== undefined || input.email !== undefined || input.phone !== undefined)
+    ) {
       try {
         await prisma.company.update({
           where: { id: user.companyId },
