@@ -7,12 +7,12 @@ import { useAuthStore } from '../../../stores/authStore';
 import { Button } from '../../../components/ui/Button';
 import { getDashboardUrl } from '../../../utils/navigation';
 import { normalizeCountryName } from '../../../data/indianStatesCities';
+import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
 import {
-  downloadInvoicePdf,
   downloadReceiptPdf,
   getLatestBookingReceiptTarget,
-} from '../../../utils/downloadInvoicePdf';
-import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+} from '../../../utils/downloadReceiptPdf';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 import {
   Check,
   CheckCircle2,
@@ -474,7 +474,7 @@ export const PaymentSuccessPage: React.FC = () => {
                           className="flex-1 min-w-[120px] justify-center font-bold text-xs"
                           onClick={() => setViewingReceipt(receiptTarget)}
                         >
-                          View Bill
+                          View Receipt
                         </Button>
                         <Button
                           type="button"
@@ -489,7 +489,7 @@ export const PaymentSuccessPage: React.FC = () => {
                             )
                           }
                         >
-                          Bill PDF
+                          Receipt
                         </Button>
                       </>
                     )}
@@ -507,7 +507,7 @@ export const PaymentSuccessPage: React.FC = () => {
                           )
                         }
                       >
-                        Tax Invoice PDF
+                        Tax Invoice
                       </Button>
                     )}
                   </div>
@@ -631,12 +631,11 @@ export const PaymentSuccessPage: React.FC = () => {
         </div>
 
       </div>
-      <InvoicePdfModal
+      <ReceiptPdfModal
         isOpen={!!viewingReceipt}
         onClose={() => setViewingReceipt(null)}
         targetIdOrReference={viewingReceipt?.id || null}
-        invoiceNumber={viewingReceipt?.label}
-        documentType="RECEIPT"
+        receiptNumber={viewingReceipt?.label}
       />
     </div>
   );

@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 import { formatDisplayDate, formatDisplayDateTime } from '../../../utils/date';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { ContractFormModal } from './ContractFormModal';
-import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 import { buildContractDataFromBooking } from './contractUtils';
 import { useAuthStore } from '../../../stores/authStore';
 import {
@@ -27,11 +27,11 @@ import {
   Eye,
   Receipt,
 } from 'lucide-react';
+import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
 import {
-  downloadInvoicePdf,
   downloadReceiptPdf,
   getPaymentReceiptTarget,
-} from '../../../utils/downloadInvoicePdf';
+} from '../../../utils/downloadReceiptPdf';
 import { getStallAreaSqMt, formatStallArea } from '../../../utils/stallArea';
 
 interface BookingDetailModalProps {
@@ -390,10 +390,10 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                                       setViewingReceipt(receiptTarget);
                                     }}
                                     className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded transition-colors shadow-xs"
-                                    title="View payment bill / receipt PDF"
+                                    title="View payment receipt"
                                   >
                                     <Eye className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                                    <span>View Bill</span>
+                                    <span>View Receipt</span>
                                   </button>
                                   <button
                                     type="button"
@@ -405,10 +405,10 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                                       );
                                     }}
                                     className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors shadow-xs"
-                                    title="Download payment bill / receipt PDF"
+                                    title="Download payment receipt"
                                   >
                                     <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                                    <span>Bill PDF</span>
+                                    <span>Receipt</span>
                                   </button>
                                 </div>
                               );
@@ -521,11 +521,11 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                   }}
                   title={
                     successfulPayments.length > 1
-                      ? 'Download latest bill PDF (or download individual bills above in Payment Records)'
-                      : 'Download Official PDF'
+                      ? 'Download latest invoice (or download individual receipts above in Payment Records)'
+                      : 'Download Invoice'
                   }
                 >
-                  {successfulPayments.length > 1 ? 'Download Latest Bill' : 'Download Official PDF'}
+                  {successfulPayments.length > 1 ? 'Download Latest Invoice' : 'Download Invoice'}
                 </Button>
               </>
             )}
@@ -561,12 +561,11 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
         />
       )}
 
-      <InvoicePdfModal
+      <ReceiptPdfModal
         isOpen={!!viewingReceipt}
         onClose={() => setViewingReceipt(null)}
         targetIdOrReference={viewingReceipt?.id || null}
-        invoiceNumber={viewingReceipt?.label}
-        documentType="RECEIPT"
+        receiptNumber={viewingReceipt?.label}
       />
     </Modal>
   );

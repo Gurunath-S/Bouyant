@@ -8,11 +8,11 @@ import { Button } from '../../../components/ui/Button';
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
-import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 import {
   downloadReceiptPdf,
   getLatestBookingReceiptTarget,
-} from '../../../utils/downloadInvoicePdf';
+} from '../../../utils/downloadReceiptPdf';
 import { formatDisplayDateTime } from '../../../utils/date';
 import {
   Layers,
@@ -420,10 +420,10 @@ export const StaffDashboardPage: React.FC = () => {
                               setViewingReceipt(receiptTarget);
                             }}
                             className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded-lg transition-colors"
-                            title="View latest Payment Bill / Receipt PDF"
+                            title="View latest Payment Receipt"
                           >
                             <Eye className="w-3 h-3 text-purple-600 dark:text-purple-400" />
-                            <span>View Bill</span>
+                            <span>View Receipt</span>
                           </button>
                           <button
                             type="button"
@@ -437,12 +437,12 @@ export const StaffDashboardPage: React.FC = () => {
                             className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors"
                             title={
                               successPayments.length > 1
-                                ? 'Download latest Payment Bill / Receipt PDF (click row to view & download all individual bills)'
-                                : 'Download Payment Bill / Receipt PDF'
+                                ? 'Download latest Payment Receipt (click row to view & download all individual receipts)'
+                                : 'Download Payment Receipt'
                             }
                           >
                             <Download className="w-3 h-3 text-slate-500" />
-                            <span>Bill</span>
+                            <span>Receipt</span>
                           </button>
                         </>
                       );
@@ -497,12 +497,11 @@ export const StaffDashboardPage: React.FC = () => {
         />
       )}
 
-      <InvoicePdfModal
+      <ReceiptPdfModal
         isOpen={!!viewingReceipt}
         onClose={() => setViewingReceipt(null)}
         targetIdOrReference={viewingReceipt?.id || null}
-        invoiceNumber={viewingReceipt?.label}
-        documentType="RECEIPT"
+        receiptNumber={viewingReceipt?.label}
       />
     </div>
   );
