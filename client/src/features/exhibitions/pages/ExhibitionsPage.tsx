@@ -6,7 +6,7 @@ import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
 import { BackButton } from '../../../components/ui/BackButton';
 import { useAuthStore } from '../../../stores/authStore';
-import { Calendar, MapPin, Search, ChevronRight, Lock, Tag,ChevronLeft,Info} from 'lucide-react';
+import { Calendar, MapPin, Search, ChevronRight, Lock, Tag, ChevronLeft } from 'lucide-react';
 import { formatDisplayDate } from '../../../utils/date';
 
 export const ExhibitionsPage: React.FC = () => {
@@ -99,31 +99,20 @@ export const ExhibitionsPage: React.FC = () => {
         <BackButton to={backConfig.to} label={backConfig.label} />
       </div>
 
-          {/* Header */}
-      <div className="space-y-3.5 border-b border-slate-200 dark:border-slate-800 pb-4">
-        {/* Top Row: Title on Left, Search Bar on Right */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
-            <Calendar className="w-6 h-6 text-[#1E3FA0] dark:text-blue-400" />
-            Browse Exhibitions
-          </h1>
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
+          <Calendar className="w-6 h-6 text-[#1E3FA0] dark:text-blue-400" />
+          Browse Exhibitions
+        </h1>
 
-          <div className="w-full sm:w-80 shrink-0">
-            <Input
-              placeholder="Search event, city, venue..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              leftIcon={<Search className="w-4 h-4 text-slate-400" />}
-            />
-          </div>
-        </div>
-
-        {/* Purple Background Note Banner */}
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200/80 dark:border-purple-900/60 text-purple-700 dark:text-purple-300 text-xs font-bold">
-          <Info className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
-          <span>
-            Note: Stall bookings are strictly open for the current upcoming event only.
-          </span>
+        <div className="w-full sm:w-80 shrink-0">
+          <Input
+            placeholder="Search event, city, venue..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            leftIcon={<Search className="w-4 h-4 text-slate-400" />}
+          />
         </div>
       </div>
 

@@ -33,7 +33,7 @@ export const authenticateToken = (
 
 export const optionalAuth = async (
   req: AuthenticatedRequest,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ) => {
   let token = req.headers.authorization?.split(' ')[1];

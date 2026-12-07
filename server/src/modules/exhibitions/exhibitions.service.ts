@@ -366,6 +366,7 @@ export class ExhibitionsService {
         images: Array.isArray(input.images) && input.images.length > 0
           ? input.images.filter(Boolean)
           : (input.bannerUrl ? [input.bannerUrl] : []),
+        contractConfig: input.contractConfig !== undefined ? input.contractConfig : undefined,
         notificationEmails: input.notificationEmails || null,
         totalStalls: Number(input.totalStalls) || 0,
         status: exhibitionStatus as any,
@@ -527,6 +528,9 @@ export class ExhibitionsService {
     }
     if (input.notificationEmails !== undefined) {
       cleanUpdateData.notificationEmails = input.notificationEmails || null;
+    }
+    if (input.contractConfig !== undefined) {
+      cleanUpdateData.contractConfig = input.contractConfig || null;
     }
     if (input.totalStalls !== undefined) cleanUpdateData.totalStalls = Number(input.totalStalls) || 0;
 

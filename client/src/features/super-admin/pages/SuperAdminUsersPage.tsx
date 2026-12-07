@@ -1,15 +1,23 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import { userService } from '../../../services/users/userService';
 import { exhibitionService } from '../../../services/exhibitions/exhibitionService';
 import { AdminStaffUser, CreateUserPayload, UpdateUserPayload, Exhibition } from '../../../types';
-import { PAGE_ACCESS_ITEMS, DEFAULT_ROLE_PAGE_ACCESS, getUserEffectivePageAccess } from '../../../config/pageAccess';
+import {
+  PAGE_ACCESS_ITEMS,
+  DEFAULT_ROLE_PAGE_ACCESS,
+  getUserEffectivePageAccess,
+  getAllowedPageAccessItems,
+  sanitizeRolePageAccess,
+} from '../../../config/pageAccess';
 import { Button } from '../../../components/ui/Button';
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { Input } from '../../../components/ui/Input';
 import { Modal } from '../../../components/ui/Modal';
 import { TablePagination } from '../../../components/ui/TablePagination';
 import { formatDisplayDate } from '../../../utils/date';
+import { buildChangedUserUpdatePayload } from '../utils/userEditUtils';
 import {
   Users,
   UserPlus,
@@ -171,6 +179,7 @@ export const SuperAdminUsersPage: React.FC = () => {
   });
 
   const [editPassword, setEditPassword] = useState('');
+  const [changeEditPassword, setChangeEditPassword] = useState(false);
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [editSendNotificationEmail, setEditSendNotificationEmail] = useState(true);
 
@@ -179,7 +188,6 @@ export const SuperAdminUsersPage: React.FC = () => {
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
-  const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [allExistingUsers, setAllExistingUsers] = useState<Array<{ id?: string; username?: string | null; email?: string | null }>>([]);
 
@@ -257,10 +265,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         console.error('Failed to load users directory:', err);
         setUsers([]);
         setTotalUsers(0);
-        setFeedbackMsg({
-          type: 'error',
-          text: err?.response?.data?.message || err?.message || 'Failed to load user directory.',
-        });
+        toast.error(err?.response?.data?.message || err?.message || 'Failed to load user directory.');
       }
     } finally {
       if (reqId === usersReqIdRef.current) {
@@ -323,7 +328,7 @@ export const SuperAdminUsersPage: React.FC = () => {
     loadExistingUsersForValidation();
     const safeRole = !isSuperAdmin && initialRole === 'SUPERADMIN' ? 'ADMIN' : initialRole;
     setCreateUserRole(safeRole);
-    setCreateUserPages([...(DEFAULT_ROLE_PAGE_ACCESS[safeRole] || [])]);
+    setCreateUserPages(sanitizeRolePageAccess(safeRole, [...(DEFAULT_ROLE_PAGE_ACCESS[safeRole] || [])]));
     setCreateForm({
       name: '',
       email: '',
@@ -336,13 +341,12 @@ export const SuperAdminUsersPage: React.FC = () => {
     setCreateModalError(null);
     setCreateFieldErrors({});
     setShowCreatePassword(false);
-    setFeedbackMsg(null);
     setCreateModalOpen(true);
   };
 
   const handleCreateRoleChange = (newRole: 'SUPERADMIN' | 'ADMIN' | 'STAFF') => {
     setCreateUserRole(newRole);
-    setCreateUserPages([...(DEFAULT_ROLE_PAGE_ACCESS[newRole] || [])]);
+    setCreateUserPages(sanitizeRolePageAccess(newRole, [...(DEFAULT_ROLE_PAGE_ACCESS[newRole] || [])]));
     if (createFieldErrors.pageAccess) {
       setCreateFieldErrors((prev) => ({ ...prev, pageAccess: undefined }));
     }
@@ -474,12 +478,11 @@ export const SuperAdminUsersPage: React.FC = () => {
         phone: trimmedPhone,
         spcode: trimmedSpcode,
         role: createUserRole,
-        pageAccess: createUserPages,
+        pageAccess: sanitizeRolePageAccess(createUserRole, createUserPages),
       });
-      setFeedbackMsg({
-        type: 'success',
-        text: `${createUserRole === 'SUPERADMIN' ? 'Super Admin' : createUserRole === 'ADMIN' ? 'Admin' : 'Staff'} user account created successfully with custom page access!`,
-      });
+      toast.success(
+        `${createUserRole === 'SUPERADMIN' ? 'Super Admin' : createUserRole === 'ADMIN' ? 'Admin' : 'Staff'} user account created successfully with custom page access!`
+      );
       setCreateModalOpen(false);
       setCreateModalError(null);
       setCreateFieldErrors({});
@@ -503,10 +506,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
   const handleOpenEdit = (user: AdminStaffUser) => {
     if (!isSuperAdmin && user.role === 'SUPERADMIN') {
-      setFeedbackMsg({
-        type: 'error',
-        text: 'Only Super Administrators can edit Super Admin accounts.',
-      });
+      toast.error('Only Super Administrators can edit Super Admin accounts.');
       return;
     }
     setEditUser(user);
@@ -515,7 +515,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         ? user.role
         : 'ADMIN';
     setEditUserRole(userRole);
-    setEditUserPages(getUserEffectivePageAccess(user));
+    setEditUserPages(sanitizeRolePageAccess(userRole, getUserEffectivePageAccess(user)));
     setEditForm({
       name: user.name || '',
       email: user.email || '',
@@ -524,19 +524,16 @@ export const SuperAdminUsersPage: React.FC = () => {
       spcode: user.spcode || '',
     });
     setEditPassword('');
+    setChangeEditPassword(false);
     setShowEditPassword(false);
     setEditSendNotificationEmail(true);
     setEditModalError(null);
     setEditFieldErrors({});
-    setFeedbackMsg(null);
   };
 
   const handleOpenReset = (user: AdminStaffUser) => {
     if (!isSuperAdmin && user.role === 'SUPERADMIN') {
-      setFeedbackMsg({
-        type: 'error',
-        text: 'Only Super Administrators can reset Super Admin passwords.',
-      });
+      toast.error('Only Super Administrators can reset Super Admin passwords.');
       return;
     }
     setResetTargetUser(user);
@@ -549,10 +546,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
   const handleOpenStatusModal = (user: AdminStaffUser) => {
     if (!isSuperAdmin && user.role === 'SUPERADMIN') {
-      setFeedbackMsg({
-        type: 'error',
-        text: 'Only Super Administrators can alter Super Admin account status.',
-      });
+      toast.error('Only Super Administrators can alter Super Admin account status.');
       return;
     }
     setStatusTargetUser(user);
@@ -560,10 +554,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
   const handleOpenDeleteModal = (user: AdminStaffUser) => {
     if (!isSuperAdmin && user.role === 'SUPERADMIN') {
-      setFeedbackMsg({
-        type: 'error',
-        text: 'Only Super Administrators can delete Super Admin accounts.',
-      });
+      toast.error('Only Super Administrators can delete Super Admin accounts.');
       return;
     }
     setDeleteTargetUser(user);
@@ -581,7 +572,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
   const handleEditRoleChange = (newRole: 'SUPERADMIN' | 'ADMIN' | 'STAFF') => {
     setEditUserRole(newRole);
-    setEditUserPages([...(DEFAULT_ROLE_PAGE_ACCESS[newRole] || ['dashboard'])]);
+    setEditUserPages(sanitizeRolePageAccess(newRole, [...(DEFAULT_ROLE_PAGE_ACCESS[newRole] || ['dashboard'])]));
     if (editFieldErrors.pageAccess) {
       setEditFieldErrors((prev) => ({ ...prev, pageAccess: undefined }));
     }
@@ -671,7 +662,7 @@ export const SuperAdminUsersPage: React.FC = () => {
       }
     }
 
-    if (trimmedPassword && trimmedPassword.length < 8) {
+    if (changeEditPassword && trimmedPassword && trimmedPassword.length < 8) {
       errors.password = 'Password must be at least 8 characters long';
     }
 
@@ -691,38 +682,38 @@ export const SuperAdminUsersPage: React.FC = () => {
     }
 
     try {
-      setActionLoading(true);
-      const payload: UpdateUserPayload = {
-        ...editForm,
+      const payload = buildChangedUserUpdatePayload(editUser, {
         name: trimmedName,
         email: trimmedEmail,
         username: trimmedUsername,
         phone: trimmedPhone,
+        spcode: trimmedSpcode,
         role: editUserRole,
-      };
-
-      if (!isClient) {
-        payload.spcode = trimmedSpcode;
-        payload.pageAccess = editUserPages;
-      } else {
-        payload.spcode = trimmedSpcode || undefined;
-        payload.pageAccess = [];
-      }
-
-      if (trimmedPassword) {
-        payload.password = trimmedPassword;
-        payload.sendNotificationEmail = editSendNotificationEmail;
-      }
-
-      const updatedUser = await userService.updateUser(editUser.id, payload);
-      setFeedbackMsg({
-        type: 'success',
-        text: `User "${trimmedName}" updated successfully!${trimmedPassword ? ' New password has been applied.' : ''}`,
+        pageAccess: editUserPages,
+        password: changeEditPassword ? trimmedPassword : '',
+        sendNotificationEmail: editSendNotificationEmail,
       });
+
+      if (Object.keys(payload).length === 0) {
+        setEditUser(null);
+        setEditModalError(null);
+        setEditFieldErrors({});
+        setEditPassword('');
+        setChangeEditPassword(false);
+        toast.info(`No changes made to "${editUser.name}".`);
+        return;
+      }
+
+      setActionLoading(true);
+      const updatedUser = await userService.updateUser(editUser.id, payload);
+      toast.success(
+        `User "${updatedUser?.name || trimmedName}" updated successfully!${payload.password ? ' New password has been applied.' : ''}`
+      );
       setEditUser(null);
       setEditModalError(null);
       setEditFieldErrors({});
       setEditPassword('');
+      setChangeEditPassword(false);
 
       // Immediately reflect edited user details in the local table list
       setUsers((prev) =>
@@ -730,13 +721,13 @@ export const SuperAdminUsersPage: React.FC = () => {
           u.id === editUser.id
             ? {
                 ...u,
-                name: trimmedName,
-                email: trimmedEmail,
-                username: trimmedUsername,
-                phone: trimmedPhone,
-                role: editUserRole,
-                spcode: payload.spcode,
-                pageAccess: payload.pageAccess,
+                name: updatedUser?.name ?? trimmedName,
+                email: updatedUser?.email ?? trimmedEmail,
+                username: updatedUser?.username ?? trimmedUsername,
+                phone: updatedUser?.phone ?? trimmedPhone,
+                role: (updatedUser?.role as any) ?? editUserRole,
+                spcode: updatedUser?.spcode ?? u.spcode,
+                pageAccess: updatedUser?.pageAccess ?? u.pageAccess,
                 company: updatedUser?.company || u.company,
               }
             : u
@@ -777,17 +768,11 @@ export const SuperAdminUsersPage: React.FC = () => {
       setActionLoading(true);
       const newStatus = !statusTargetUser.isActive;
       await userService.toggleStatus(statusTargetUser.id, newStatus);
-      setFeedbackMsg({
-        type: 'success',
-        text: `User "${statusTargetUser.name}" has been ${newStatus ? 'activated' : 'deactivated'}.`,
-      });
+      toast.success(`User "${statusTargetUser.name}" has been ${newStatus ? 'activated' : 'deactivated'}.`);
       setStatusTargetUser(null);
       await fetchUsers(selectedEventId, statusFilter, searchQuery, activeTab, currentPage);
     } catch (err: any) {
-      setFeedbackMsg({
-        type: 'error',
-        text: err?.response?.data?.message || err?.message || 'Failed to update user status.',
-      });
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to update user status.');
     } finally {
       setActionLoading(false);
     }
@@ -798,17 +783,11 @@ export const SuperAdminUsersPage: React.FC = () => {
     try {
       setActionLoading(true);
       await userService.deleteUser(deleteTargetUser.id);
-      setFeedbackMsg({
-        type: 'success',
-        text: `User account "${deleteTargetUser.name}" (${deleteTargetUser.email}) has been permanently deleted.`,
-      });
+      toast.success(`User account "${deleteTargetUser.name}" (${deleteTargetUser.email}) has been permanently deleted.`);
       setDeleteTargetUser(null);
       await fetchUsers(selectedEventId, statusFilter, searchQuery, activeTab, currentPage);
     } catch (err: any) {
-      setFeedbackMsg({
-        type: 'error',
-        text: err?.response?.data?.message || err?.message || 'Failed to delete user account.',
-      });
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to delete user account.');
     } finally {
       setActionLoading(false);
     }
@@ -828,10 +807,7 @@ export const SuperAdminUsersPage: React.FC = () => {
       setActionLoading(true);
       const usernameArg = resetUsername.trim() !== (resetTargetUser.username || '') ? resetUsername.trim() : undefined;
       const res = await userService.resetPassword(resetTargetUser.id, newPassword, sendNotificationEmail, usernameArg);
-      setFeedbackMsg({
-        type: 'success',
-        text: res.message || 'Password reset successfully.',
-      });
+      toast.success(res.message || 'Password reset successfully.');
       setResetTargetUser(null);
       setResetModalError(null);
       setNewPassword('');
@@ -927,25 +903,6 @@ export const SuperAdminUsersPage: React.FC = () => {
           </Button>
         </div>
       </div>
-
-      {/* Alert Notification */}
-      {feedbackMsg && (
-        <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between border ${
-            feedbackMsg.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300'
-              : 'bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300'
-          }`}
-        >
-          <span>{feedbackMsg.text}</span>
-          <button
-            onClick={() => setFeedbackMsg(null)}
-            className="text-xs font-bold underline hover:opacity-80"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* 2. Filters & Governance Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-2xs space-y-4">
@@ -1919,7 +1876,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         title="Add New Platform User"
         maxWidth="7xl"
       >
-        <form onSubmit={handleCreateSubmit} className="space-y-4 text-xs sm:text-[13px] max-h-[86vh] overflow-y-auto pr-1">
+        <form onSubmit={handleCreateSubmit} autoComplete="off" className="space-y-4 text-xs sm:text-[13px] max-h-[86vh] overflow-y-auto pr-1">
           {/* In-Modal Alert Banner */}
           {createModalError && (
             <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2.5 shadow-xs animate-fadeIn">
@@ -2134,6 +2091,8 @@ export const SuperAdminUsersPage: React.FC = () => {
                   </label>
                   <Input
                     type={showCreatePassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    name="create-user-password"
                     placeholder="••••••••••••"
                     value={createForm.password}
                     error={createFieldErrors.password}
@@ -2177,7 +2136,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                       Page Permissions *
                     </span>
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                      {createUserPages.length}/{PAGE_ACCESS_ITEMS.length}
+                      {sanitizeRolePageAccess(createUserRole, createUserPages).length}/{getAllowedPageAccessItems(createUserRole).length}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400 mt-0.5">
@@ -2187,14 +2146,14 @@ export const SuperAdminUsersPage: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setCreateUserPages([...DEFAULT_ROLE_PAGE_ACCESS[createUserRole]])}
+                    onClick={() => setCreateUserPages(sanitizeRolePageAccess(createUserRole, [...DEFAULT_ROLE_PAGE_ACCESS[createUserRole]]))}
                     className="px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors shadow-2xs"
                   >
                     Reset
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCreateUserPages(PAGE_ACCESS_ITEMS.map((p) => p.id))}
+                    onClick={() => setCreateUserPages(getAllowedPageAccessItems(createUserRole).map((p) => p.id))}
                     className="px-2.5 py-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg border border-blue-200 dark:border-blue-800 transition-colors shadow-2xs"
                   >
                     All
@@ -2211,7 +2170,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
               {/* 2-Column Permissions Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-h-[490px] overflow-y-auto pr-1">
-                {PAGE_ACCESS_ITEMS.map((page) => {
+                {getAllowedPageAccessItems(createUserRole).map((page) => {
                   const isSelected = createUserPages.includes(page.id);
                   const config = PAGE_ICON_CONFIG[page.id] || {
                     icon: Layers,
@@ -2309,7 +2268,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         title={editUserRole === 'CLIENT' ? `Edit Client Account: ${editUser?.name}` : `Edit User: ${editUser?.name}`}
         maxWidth={editUserRole === 'CLIENT' ? 'xl' : '7xl'}
       >
-        <form onSubmit={handleEditSubmit} className="space-y-4 text-xs sm:text-[13px] max-h-[86vh] overflow-y-auto pr-1">
+        <form onSubmit={handleEditSubmit} autoComplete="off" className="space-y-4 text-xs sm:text-[13px] max-h-[86vh] overflow-y-auto pr-1">
           {/* In-Modal Alert Banner */}
           {editModalError && (
             <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2.5 shadow-xs animate-fadeIn">
@@ -2491,11 +2450,27 @@ export const SuperAdminUsersPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Password Change Field (Optional for all user roles) */}
+              {/* Password Change Field (Explicit opt-in prevents browser autofill) */}
               <div className="p-3.5 rounded-xl border border-slate-200/90 dark:border-slate-700/90 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 text-xs">
-                    Change Password <span className="text-slate-400 font-normal text-[11px]">(Optional)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={changeEditPassword}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setChangeEditPassword(checked);
+                        if (!checked) {
+                          setEditPassword('');
+                          setShowEditPassword(false);
+                          if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
+                        }
+                      }}
+                      className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500 cursor-pointer"
+                    />
+                    <span>
+                      Change Password <span className="text-slate-400 font-normal text-[11px]">(Optional)</span>
+                    </span>
                   </label>
                   <button
                     type="button"
@@ -2505,52 +2480,63 @@ export const SuperAdminUsersPage: React.FC = () => {
                       for (let i = 0; i < 6; i++) {
                         pwd += chars.charAt(Math.floor(Math.random() * chars.length));
                       }
+                      setChangeEditPassword(true);
                       setEditPassword(pwd);
                       setShowEditPassword(true);
                       if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
                       if (editModalError) setEditModalError(null);
                     }}
-                    className="text-[11px] font-bold text-[#09539b] dark:text-blue-400 hover:underline"
+                    className="text-[11px] font-bold text-[#09539b] dark:text-blue-400 hover:underline cursor-pointer"
                   >
                     Generate Random
                   </button>
                 </div>
-                <div className="relative">
-                  <Input
-                    type={showEditPassword ? 'text' : 'password'}
-                    placeholder="Leave blank to keep current password"
-                    value={editPassword}
-                    error={editFieldErrors.password}
-                    onChange={(e) => {
-                      setEditPassword(e.target.value);
-                      if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
-                      if (editModalError) setEditModalError(null);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowEditPassword(!showEditPassword)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                    title={showEditPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showEditPassword ? <Eye className="w-4 h-4" /> :<EyeOff className="w-4 h-4" />}
-                  </button>
-                </div>
-                <p className="text-[10px] text-slate-400">
-                  Minimum 8 characters. Only fill if you wish to reset or change this user's password.
-                </p>
-                {editPassword && (
-                  <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
-                    <input
-                      type="checkbox"
-                      checked={editSendNotificationEmail}
-                      onChange={(e) => setEditSendNotificationEmail(e.target.checked)}
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500"
-                    />
-                    <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                      Send password update notification email to user
-                    </span>
-                  </label>
+                {changeEditPassword ? (
+                  <>
+                    <div className="relative">
+                      <Input
+                        type={showEditPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        name="edit-user-new-password"
+                        placeholder="Enter new password (min 8 chars)"
+                        value={editPassword}
+                        error={editFieldErrors.password}
+                        onChange={(e) => {
+                          setEditPassword(e.target.value);
+                          if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
+                          if (editModalError) setEditModalError(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowEditPassword(!showEditPassword)}
+                        className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        title={showEditPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showEditPassword ? <Eye className="w-4 h-4" /> :<EyeOff className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-400">
+                      Minimum 8 characters. Uncheck above to keep the existing password unchanged.
+                    </p>
+                    {editPassword && (
+                      <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
+                        <input
+                          type="checkbox"
+                          checked={editSendNotificationEmail}
+                          onChange={(e) => setEditSendNotificationEmail(e.target.checked)}
+                          className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500"
+                        />
+                        <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                          Send password update notification email to user
+                        </span>
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[10px] text-slate-400">
+                    Existing password will remain unchanged. Check &quot;Change Password&quot; only if you want to set a new password.
+                  </p>
                 )}
               </div>
             </div>
@@ -2566,7 +2552,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                         Page Permissions *
                       </span>
                       <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        {editUserPages.length}/{PAGE_ACCESS_ITEMS.length}
+                        {sanitizeRolePageAccess(editUserRole, editUserPages).length}/{getAllowedPageAccessItems(editUserRole).length}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-400 mt-0.5">
@@ -2576,14 +2562,14 @@ export const SuperAdminUsersPage: React.FC = () => {
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setEditUserPages([...(DEFAULT_ROLE_PAGE_ACCESS[editUserRole] || ['dashboard'])])}
+                      onClick={() => setEditUserPages(sanitizeRolePageAccess(editUserRole, [...(DEFAULT_ROLE_PAGE_ACCESS[editUserRole] || ['dashboard'])]))}
                       className="px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors shadow-2xs"
                     >
                       Reset
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditUserPages(PAGE_ACCESS_ITEMS.map((p) => p.id))}
+                      onClick={() => setEditUserPages(getAllowedPageAccessItems(editUserRole).map((p) => p.id))}
                       className="px-2.5 py-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg border border-blue-200 dark:border-blue-800 transition-colors shadow-2xs"
                     >
                       All
@@ -2600,7 +2586,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
                 {/* 2-Column Permissions Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-h-[490px] overflow-y-auto pr-1">
-                  {PAGE_ACCESS_ITEMS.map((page) => {
+                  {getAllowedPageAccessItems(editUserRole).map((page) => {
                     const isSelected = editUserPages.includes(page.id);
                     const config = PAGE_ICON_CONFIG[page.id] || {
                       icon: Layers,
@@ -2747,7 +2733,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         title={`Reset Password & Credentials: ${resetTargetUser?.name}`}
         maxWidth="lg"
       >
-        <form onSubmit={handleResetPasswordSubmit} className="space-y-4 text-xs">
+        <form onSubmit={handleResetPasswordSubmit} autoComplete="off" className="space-y-4 text-xs">
           {/* In-Modal Alert Banner */}
           {resetModalError && (
             <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2.5 shadow-xs animate-fadeIn">
@@ -2840,6 +2826,8 @@ export const SuperAdminUsersPage: React.FC = () => {
             <div className="relative">
               <Input
                 type={showResetPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                name="reset-user-new-password"
                 required
                 minLength={8}
                 placeholder="Enter or generate temporary password"

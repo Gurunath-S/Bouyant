@@ -7,6 +7,12 @@ import { useAuthStore } from '../../../stores/authStore';
 import { Button } from '../../../components/ui/Button';
 import { getDashboardUrl } from '../../../utils/navigation';
 import { normalizeCountryName } from '../../../data/indianStatesCities';
+import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import {
+  downloadReceiptPdf,
+  getLatestBookingReceiptTarget,
+} from '../../../utils/downloadReceiptPdf';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 import {
   Check,
   CheckCircle2,
@@ -26,6 +32,8 @@ import {
   FileText,
   Clock,
   Landmark,
+  Eye,
+  Download,
 } from 'lucide-react';
 
 export const PaymentSuccessPage: React.FC = () => {
@@ -36,6 +44,7 @@ export const PaymentSuccessPage: React.FC = () => {
   const bookingId = searchParams.get('bookingId');
   const [booking, setBooking] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
 
   useEffect(() => {
     useFloorPlanStore.getState().clearStallSelection();
@@ -120,8 +129,10 @@ export const PaymentSuccessPage: React.FC = () => {
     badgeStyle = 'bg-blue-600 text-white border-blue-600';
   }
 
-  const invoiceNumber = isPendingCheque 
-    ? 'Awaiting Verification' 
+  const invoiceNumber = isPendingCheque
+    ? 'Awaiting Verification'
+    : !isFullyPaid
+    ? 'Issued Upon Full Payment'
     : (booking?.invoices?.[0]?.invoiceNumber || `INV-${booking?.bookingReference || '2026'}`);
 
   const bookingDate = booking?.createdAt 
@@ -349,15 +360,6 @@ export const PaymentSuccessPage: React.FC = () => {
                         {latestPayment.bankName || 'N/A'}
                       </span>
                     </div>
-
-                    {latestPayment.referenceNote && (
-                      <div className="col-span-2 pt-0.5">
-                        <span className="text-slate-500 dark:text-slate-400 block text-[10px]">Reference Note</span>
-                        <span className="text-slate-700 dark:text-slate-300 italic">
-                          {latestPayment.referenceNote}
-                        </span>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
@@ -395,7 +397,14 @@ export const PaymentSuccessPage: React.FC = () => {
                       : 'Assigned'}
                   </span>
                 </div>
-
+                {latestPayment?.referenceNote && (
+                  <div className="flex justify-between items-center py-1">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium">Reference Note</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200 text-xs italic">
+                      {latestPayment.referenceNote}
+                    </span>
+                  </div>
+                )}
                 {/* FINANCIAL SUMMARY */}
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
                   <div className="flex justify-between items-center">
@@ -449,7 +458,62 @@ export const PaymentSuccessPage: React.FC = () => {
                 </div>
               )}
 
-              {/* NAVIGATION BUTTONS */}
+              {/* NAVIGATION & DOCUMENT BUTTONS */}
+              {isAuthenticated && !isPendingCheque && (() => {
+                const receiptTarget = getLatestBookingReceiptTarget(booking);
+                if (!receiptTarget && !isFullyPaid) return null;
+                return (
+                  <div className="pt-2 flex flex-wrap gap-2 w-full">
+                    {receiptTarget && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          leftIcon={<Eye className="w-3.5 h-3.5 text-purple-600" />}
+                          className="flex-1 min-w-[120px] justify-center font-bold text-xs"
+                          onClick={() => setViewingReceipt(receiptTarget)}
+                        >
+                          View Receipt
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          leftIcon={<Download className="w-3.5 h-3.5 text-blue-600" />}
+                          className="flex-1 min-w-[120px] justify-center font-bold text-xs"
+                          onClick={() =>
+                            downloadReceiptPdf(
+                              latestPayment || receiptTarget.id,
+                              `Receipt-${receiptTarget.label || booking?.bookingReference}.pdf`
+                            )
+                          }
+                        >
+                          Receipt
+                        </Button>
+                      </>
+                    )}
+                    {isFullyPaid && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Download className="w-3.5 h-3.5 text-emerald-600" />}
+                        className="flex-1 min-w-[120px] justify-center font-bold text-xs"
+                        onClick={() =>
+                          downloadInvoicePdf(
+                            booking?.invoices?.[0]?.id || booking?.id,
+                            booking?.bookingReference
+                          )
+                        }
+                      >
+                        Tax Invoice
+                      </Button>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="pt-2 pb-1 flex flex-col sm:flex-row gap-2.5 w-full">
                 {isAuthenticated ? (
                   <Button
@@ -531,7 +595,11 @@ export const PaymentSuccessPage: React.FC = () => {
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-emerald-500 mt-0.5 shrink-0" />
-                    <span>Download tax invoice PDF from Exhibitor Portal.</span>
+                    <span>
+                      {isFullyPaid
+                        ? 'Download tax invoice PDF from Exhibitor Portal.'
+                        : 'Official tax invoice PDF will be sent once full payment is completed.'}
+                    </span>
                   </li>
                 </>
               )}
@@ -539,6 +607,7 @@ export const PaymentSuccessPage: React.FC = () => {
           </div>
 
           {/* Exhibitor Support Card */}
+                    {/* Exhibitor Support Card */}
           <div className="bg-indigo-50/70 dark:bg-slate-800/80 border border-indigo-100 dark:border-slate-700 rounded-2xl p-5 shadow-xs space-y-2 text-xs">
             <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-300 font-bold">
               <Headphones className="w-4 h-4" />
@@ -547,13 +616,27 @@ export const PaymentSuccessPage: React.FC = () => {
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed text-[11px]">
               Our exhibition operations team is available to assist with stall setup and venue guidelines.
             </p>
-            <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 font-bold block pt-1">
-              support@buoyantmedia.com
-            </span>
+            <div className="flex flex-col space-y-1 pt-1 font-mono text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+              <a href="mailto:info@buoyantevents.com" className="hover:underline hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors">
+                info@buoyantevents.com
+              </a>
+              <a href="mailto:buoyantexhibition@gmail.com" className="hover:underline hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors">
+                buoyantexhibition@gmail.com
+              </a>
+              <a href="mailto:buoyantevent@gmail.com" className="hover:underline hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors">
+                buoyantevent@gmail.com
+              </a>
+            </div>
           </div>
         </div>
 
       </div>
+      <ReceiptPdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        receiptNumber={viewingReceipt?.label}
+      />
     </div>
   );
 };

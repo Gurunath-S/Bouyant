@@ -1,16 +1,19 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { paymentService } from '../../../services/payments/paymentService';
 import { apiClient } from '../../../services/api/apiClient';
 import { CreditCard, Search, Filter, RefreshCw, DollarSign, Download, Eye, FileText, Receipt, Loader2, Trash2, AlertTriangle, RotateCcw,CheckCircle2, XCircle } from 'lucide-react';
 import { PaymentStatusBadge } from '../../../components/ui/Badge';
 import { formatDisplayDate, formatDisplayDateTime } from '../../../utils/date';
 import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import { downloadReceiptPdf, getPaymentReceiptTarget } from '../../../utils/downloadReceiptPdf';
 import { getStallAreaSqMt } from '../../../utils/stallArea';
 import { TablePagination } from '../../../components/ui/TablePagination';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 import { ChequeVerificationModal } from '@/features/payments/components/ChequeVerificationModal';
 import { useAuthStore } from '../../../stores/authStore';
 
@@ -216,7 +219,9 @@ export const AdminPaymentsPage: React.FC = () => {
     try {
       setIsDeletingPayment(true);
       setDeletePaymentError(null);
+      const deletedRef = paymentToDelete.paymentReference || paymentToDelete.id;
       await paymentService.deletePayment(paymentToDelete.id);
+      toast.success(`Payment record "${deletedRef}" deleted successfully.`);
       setPaymentToDelete(null);
       await fetchPayments();
     } catch (err: any) {
@@ -244,7 +249,12 @@ export const AdminPaymentsPage: React.FC = () => {
     const company = item.company || booking?.company;
     const exhibition = booking?.exhibition;
     const stalls = booking?.stalls || [];
-    const invoiceNumber = item.invoiceNumber || (booking?.invoices && booking.invoices[0]?.invoiceNumber) || `BILL-${item.bookingReference || item.paymentReference || 'RECORD'}`;
+    const receiptTarget = isPayment ? getPaymentReceiptTarget(item) : null;
+    const invoiceNumber =
+      (isPayment && receiptTarget?.label) ||
+      item.invoiceNumber ||
+      (booking?.invoices && booking.invoices[0]?.invoiceNumber) ||
+      `BILL-${item.bookingReference || item.paymentReference || 'RECORD'}`;
     const issueDate = item.issueDate || item.paidAt || item.createdAt;
 
     const grandTotal = Number(item.grandTotal || item.amount || booking?.grandTotal || 0);
@@ -258,6 +268,7 @@ export const AdminPaymentsPage: React.FC = () => {
 
     return {
       isPayment,
+      documentType: (isPayment ? 'RECEIPT' : 'INVOICE') as 'RECEIPT' | 'INVOICE',
       invoiceNumber,
       issueDate,
       company,
@@ -270,15 +281,15 @@ export const AdminPaymentsPage: React.FC = () => {
       taxableAmount,
       cgstAmount,
       sgstAmount,
-      idForDownload:
-        item.invoice?.id ||
-        (item.paymentReference && item.id ? item.id : null) ||
-        item.invoices?.[0]?.id ||
-        booking?.invoices?.[0]?.id ||
-        item.id ||
-        booking?.id ||
-        item.invoiceId ||
-        item.bookingId,
+      idForDownload: isPayment
+        ? receiptTarget?.id || item.id
+        : item.invoice?.id ||
+          item.invoices?.[0]?.id ||
+          booking?.invoices?.[0]?.id ||
+          item.id ||
+          booking?.id ||
+          item.invoiceId ||
+          item.bookingId,
     };
   };
 
@@ -291,10 +302,10 @@ export const AdminPaymentsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <CreditCard className="w-6 h-6 text-purple-600 dark:text-purple-400" />
-            Payments & Billing
+            Payments & Invoices
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Audit gateway transactions, track payment reconciliations, inspect official bills, and download verified tax invoices (.pdf).
+            Audit gateway transactions, track payment reconciliations, view receipts, and download verified tax invoices.
           </p>
         </div>
 
@@ -320,7 +331,7 @@ export const AdminPaymentsPage: React.FC = () => {
           }`}
         >
           <Receipt className="w-4 h-4" />
-          <span>Transactions & Gateway Logs</span>
+          <span>Transactions & Receipts</span>
           <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-mono">
             {totalPayments}
           </span>
@@ -336,7 +347,7 @@ export const AdminPaymentsPage: React.FC = () => {
           }`}
         >
           <FileText className="w-4 h-4" />
-          <span>Tax Invoices & Billing Records</span>
+          <span>Tax Invoices</span>
           <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 text-[10px] font-mono font-bold">
             {totalInvoices}
           </span>
@@ -483,8 +494,26 @@ export const AdminPaymentsPage: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
                       {payments.map((p, idx) => {
-                        const isPartial = p.installmentType && p.installmentType !== 'FULL';
-                        const idToUse = p.invoice?.id || p.id;
+                        const rawInstallment = String(p.installmentType || '').trim().toUpperCase();
+                        const isChequePending = rawInstallment === 'CHEQUE PENDING';
+                        const isBalanceSettlement = rawInstallment === 'BALANCE';
+                        const isPartial =
+                          Boolean(rawInstallment) &&
+                          !['FULL', 'FULL_PAID', 'FULL_PAYMENT', 'BALANCE'].includes(rawInstallment);
+                        const receiptTarget = getPaymentReceiptTarget(p);
+                        const idToUse = receiptTarget?.id || p.id;
+                        const rawChannel = p.razorpayMethod || p.paymentMethod || '';
+                        const channelUpper = String(rawChannel).trim().toUpperCase();
+                        const isGatewayChannel = ['UPI', 'CARD', 'NETBANKING', 'WALLET'].includes(channelUpper);
+                        const isOnline =
+                          p.paymentMode === 'ONLINE_RAZORPAY' ||
+                          p.provider === 'RAZORPAY' ||
+                          isGatewayChannel;
+                        const paymentModeDisplay = isOnline
+                          ? isGatewayChannel
+                            ? `ONLINE (${channelUpper})`
+                            : 'ONLINE (RAZORPAY)'
+                          : p.paymentMode || p.paymentMethod || '—';
                         return (
                           <tr
                             key={p.id}
@@ -525,19 +554,21 @@ export const AdminPaymentsPage: React.FC = () => {
                               <div className="flex items-center gap-1.5">
                                 {isPartial ? (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-                                    {p.installmentType!="Cheque Pending"?"PARTIAL PAYMENT":"Cheque Under Clearence"} ({p.installmentType || 'Token'})
+                                    {isChequePending ? 'Cheque Under Clearance' : 'PARTIAL PAYMENT'} ({p.installmentType || 'Token'})
                                   </span>
                                 ) : (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
-                                    FULL PAYMENT (100%)
+                                    {isBalanceSettlement ? 'BALANCE PAYMENT (100%)' : 'FULL PAYMENT (100%)'}
                                   </span>
                                 )}
                               </div>
                               <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5 font-medium">
-                                Mode: {p.paymentMethod || 'Online (Razorpay)'}
+                                Mode: {paymentModeDisplay}
                               </span>
                             </td>
-                            <td className="py-3.5 px-4">{p.paymentMode||""}</td>
+                            <td className="py-3.5 px-4 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                              {paymentModeDisplay}
+                            </td>
                             <td className="py-3.5 px-4">
                               <PaymentStatusBadge status={p.status} />
                             </td>
@@ -547,7 +578,7 @@ export const AdminPaymentsPage: React.FC = () => {
                             </td>
                             <td className="py-3.5 px-4 text-center">
                               <div className="inline-flex items-center gap-1.5 justify-center" onClick={(e) => e.stopPropagation()}>
-                                {isSuperAdmin && p.status === 'PENDING' && (p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')) && (
+                               {(isSuperAdmin || user?.role === 'ADMIN') && p.status === 'PENDING' && (p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')) && (
                                   <>
                                     <button
                                       type="button"
@@ -577,10 +608,10 @@ export const AdminPaymentsPage: React.FC = () => {
                                   type="button"
                                   onClick={() => setSelectedBillOrInvoice(p)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded transition-colors"
-                                  title="View complete bill and tax invoice breakdown"
+                                  title="View payment receipt"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
-                                  <span>View</span>
+                                  <span>View Receipt</span>
                                 </button>
 
                                 <button
@@ -589,20 +620,23 @@ export const AdminPaymentsPage: React.FC = () => {
                                   onClick={async () => {
                                     setDownloadingId(idToUse);
                                     try {
-                                      await downloadInvoicePdf(idToUse, `Invoice-${p.paymentReference || p.id}.pdf`);
+                                      await downloadReceiptPdf(
+                                        p,
+                                        `Receipt-${receiptTarget?.label || p.paymentReference || p.id}.pdf`
+                                      );
                                     } finally {
                                       setDownloadingId(null);
                                     }
                                   }}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                  title="Download official PDF bill (.pdf format)"
+                                  title="Download payment receipt"
                                 >
                                   {downloadingId === idToUse ? (
                                     <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 dark:text-blue-400" />
                                   ) : (
                                     <Download className="w-3.5 h-3.5" />
                                   )}
-                                  <span>{downloadingId === idToUse ? 'Generating...' : 'PDF'}</span>
+                                  <span>{downloadingId === idToUse ? 'Generating...' : 'Receipt'}</span>
                                 </button>
                                   </>
                                 )}
@@ -724,12 +758,12 @@ export const AdminPaymentsPage: React.FC = () => {
           {/* Invoices Table */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
             {loadingInvoices ? (
-              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">Loading invoices & bills...</div>
+              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">Loading tax invoices...</div>
             ) : invoices.length === 0 ? (
               <div className="p-12 text-center text-slate-500 dark:text-slate-400 text-xs space-y-2">
                 <FileText className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
                 <p className="font-bold text-slate-700 dark:text-slate-300">No Invoices Found</p>
-                <p>No billing invoice records matched your search query.</p>
+                <p>No tax invoice records matched your search query.</p>
               </div>
             ) : (
               <div>
@@ -827,7 +861,7 @@ export const AdminPaymentsPage: React.FC = () => {
                                 type="button"
                                 onClick={() => setSelectedBillOrInvoice(inv)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded transition-colors"
-                                title="Inspect invoice and bill breakdown"
+                                title="View tax invoice"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>View</span>
@@ -845,14 +879,14 @@ export const AdminPaymentsPage: React.FC = () => {
                                   }
                                 }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                title="Download official PDF invoice (.pdf format)"
+                                title="Download official tax invoice"
                               >
                                 {downloadingId === inv.id ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 dark:text-blue-400" />
                                 ) : (
                                   <Download className="w-3.5 h-3.5" />
                                 )}
-                                <span>{downloadingId === inv.id ? 'Generating...' : 'Download PDF'}</span>
+                                <span>{downloadingId === inv.id ? 'Generating...' : 'Invoice'}</span>
                               </button>
                             </div>
                           </td>
@@ -880,13 +914,22 @@ export const AdminPaymentsPage: React.FC = () => {
         </div>
       )}
 
-      {/* AUTHENTIC TAX INVOICE & BILL VIEWER MODAL (100% IDENTICAL TO DOWNLOADED PDF) */}
-      <InvoicePdfModal
-        isOpen={!!selectedBillOrInvoice}
-        onClose={() => setSelectedBillOrInvoice(null)}
-        targetIdOrReference={modalData?.idForDownload || null}
-        invoiceNumber={modalData?.invoiceNumber}
-      />
+      {/* AUTHENTIC TAX INVOICE OR PAYMENT RECEIPT VIEWER MODAL */}
+      {modalData?.documentType === 'RECEIPT' ? (
+        <ReceiptPdfModal
+          isOpen={!!selectedBillOrInvoice}
+          onClose={() => setSelectedBillOrInvoice(null)}
+          targetIdOrReference={modalData?.idForDownload || null}
+          receiptNumber={modalData?.invoiceNumber}
+        />
+      ) : (
+        <InvoicePdfModal
+          isOpen={!!selectedBillOrInvoice}
+          onClose={() => setSelectedBillOrInvoice(null)}
+          targetIdOrReference={modalData?.idForDownload || null}
+          invoiceNumber={modalData?.invoiceNumber}
+        />
+      )}
 
       {/* Delete Payment Confirmation Modal (Super Admin) */}
       <Modal

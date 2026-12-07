@@ -35,6 +35,7 @@ export interface CreateBookingPayload {
   chequeDetails?: ChequeDetails;
   notes?: string;
   paymentReminderDate?: string | null;
+  referenceNote?: string; 
 }
 
 export interface CreateBookingResponse {
@@ -52,6 +53,85 @@ export interface CreateBookingApiResponse {
   message: string;
   data: CreateBookingResponse;
 }
+
+export interface ContractPreviewPdfPayload {
+  exhibitionId: string;
+  companyId: string;
+  stallIds: string[];
+  paymentType: 'FULL' | 'PARTIAL';
+  partialPercentage?: number;
+  paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE';
+  chequeDetails?: ChequeDetails;
+  discountAmount?: number;
+  discountType?: 'AMOUNT' | 'PERCENT';
+  referenceNote?: string;
+  stallSpaceType?: 'BARE' | 'SHELL' | null;
+}
+
+const extractPdfBlob = (response: any): Blob =>
+  response instanceof Blob
+    ? response
+    : response?.data instanceof Blob
+    ? response.data
+    : new Blob([response?.data], { type: 'application/pdf' });
+
+const triggerPdfDownload = (blob: Blob, filename: string) => {
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.URL.revokeObjectURL(url);
+};
+
+const printPdfBlob = (blob: Blob) => {
+  const url = window.URL.createObjectURL(blob);
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.setAttribute('aria-hidden', 'true');
+
+  const removeIframe = () => {
+    if (iframe.parentNode) {
+      iframe.parentNode.removeChild(iframe);
+    }
+  };
+
+  const cleanupAll = () => {
+    removeIframe();
+    window.URL.revokeObjectURL(url);
+  };
+
+  iframe.onload = () => {
+    try {
+      const win = iframe.contentWindow;
+      if (win) {
+        win.addEventListener('afterprint', cleanupAll, { once: true });
+        win.focus();
+        win.print();
+        setTimeout(cleanupAll, 60000);
+        return;
+      }
+    } catch {
+      // Fallback to opening in new tab if iframe print is restricted
+    }
+    removeIframe();
+    const printWin = window.open(url, '_blank');
+    printWin?.addEventListener('load', () => {
+      printWin.print();
+    });
+    setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+  };
+
+  iframe.src = url;
+  document.body.appendChild(iframe);
+};
 
 export const bookingService = {
   createBooking: async (
@@ -127,6 +207,45 @@ export const bookingService = {
   deleteBooking: async (bookingId: string): Promise<any> => {
     const res: any = await apiClient.delete(`/bookings/${bookingId}`);
     return res.data?.data || res.data || res;
+  },
+
+  previewContractFormPdf: async (
+    payload: ContractPreviewPdfPayload,
+    filename = 'Contract-Form-Preview.pdf'
+  ): Promise<void> => {
+    const response: any = await apiClient.post('/bookings/contract-form/preview-pdf', payload, {
+      responseType: 'blob',
+    });
+    triggerPdfDownload(extractPdfBlob(response), filename);
+  },
+
+  printPreviewContractFormPdf: async (payload: ContractPreviewPdfPayload): Promise<void> => {
+    const response: any = await apiClient.post('/bookings/contract-form/preview-pdf', payload, {
+      responseType: 'blob',
+    });
+    printPdfBlob(extractPdfBlob(response));
+  },
+
+  downloadBookingContractPdf: async (bookingId: string, bookingReference?: string): Promise<void> => {
+    const response: any = await apiClient.get(`/bookings/${bookingId}/contract-form/pdf`, {
+      responseType: 'blob',
+    });
+    triggerPdfDownload(extractPdfBlob(response), `Contract-${bookingReference || bookingId}.pdf`);
+  },
+
+  printBookingContractPdf: async (bookingId: string): Promise<void> => {
+    const response: any = await apiClient.get(`/bookings/${bookingId}/contract-form/pdf`, {
+      responseType: 'blob',
+    });
+    printPdfBlob(extractPdfBlob(response));
+  },
+
+  sendBookingContractToClient: async (
+    bookingId: string,
+    payload?: { email?: string; customMessage?: string }
+  ): Promise<{ sentTo: string; bookingReference: string; message?: string }> => {
+    const res: any = await apiClient.post(`/bookings/${bookingId}/contract-form/send`, payload || {});
+    return res?.data || res;
   },
 };
 

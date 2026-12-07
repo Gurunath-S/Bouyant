@@ -4,7 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { paymentService } from '../../../services/payments/paymentService';
 import { formatDisplayDate } from '../../../utils/date';
 import { CheckCircle2, XCircle, AlertTriangle, Loader2 } from 'lucide-react';
-import { showAlert } from '../../../stores/dialogStore';
+import { toast } from 'sonner';
 interface ChequeVerificationModalProps {
   isOpen: boolean;
   payment: any | null;
@@ -45,19 +45,13 @@ export const ChequeVerificationModal: React.FC<ChequeVerificationModalProps> = (
         'Client';
         
       const paymentRef = payment.paymentReference || 'Payment';
-        if (action === 'VERIFY') {
-        showAlert({
-          title: 'Cheque Verified',
-          message: `Cheque verified successfully for payment ${paymentRef} and ${companyName}.`,
-          type: 'success',
-          confirmText: 'Okay',
+      if (action === 'VERIFY') {
+        toast.success(`Cheque verified for ${paymentRef}`, {
+          description: `Account verified for ${companyName}.`,
         });
       } else {
-        showAlert({
-          title: 'Cheque Cancelled',
-          message: `Cheque cancelled by Super Admin for payment ${paymentRef} and ${companyName}.`,
-          type: 'danger',
-          confirmText: 'Okay',
+        toast.warning(`Cheque cancelled for ${paymentRef}`, {
+          description: `Marked rejected by Super Admin for ${companyName}.`,
         });
       }
 

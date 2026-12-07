@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { companyService } from '../../../services/companies/companyService';
 import { useAuthStore } from '../../../stores/authStore';
 import { Button } from '../../../components/ui/Button';
+import { StallSpaceTypeSelector } from '../../../components/ui/StallSpaceTypeSelector';
 import { Input } from '../../../components/ui/Input';
 import { Textarea } from '../../../components/ui/Textarea';
 import { SearchableCombobox } from '../../../components/ui/SearchableCombobox';
@@ -121,6 +122,7 @@ export const CompanyProfilePage: React.FC = () => {
         gstNumber: data.gstNumber?.trim().toUpperCase() || '',
         panNumber: data.panNumber?.trim().toUpperCase() || '',
         tanNumber: data.tanNumber?.trim().toUpperCase() || '',
+        stallSpaceType: data.stallSpaceType || null,
       };
 
       let updatedCompany: any;
@@ -400,6 +402,14 @@ export const CompanyProfilePage: React.FC = () => {
               })}
             />
           </div>
+        </div>
+
+        {/* Section 4: Default Stall Space Preference (Optional) */}
+        <div className="pt-2">
+          <StallSpaceTypeSelector
+            value={watch('stallSpaceType') || ''}
+            onChange={(val) => setValue('stallSpaceType', val, { shouldDirty: true })}
+          />
         </div>
 
         <div className="pt-4 flex justify-end">

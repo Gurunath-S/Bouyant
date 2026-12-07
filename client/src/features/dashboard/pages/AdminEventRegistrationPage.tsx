@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { Link, useSearchParams, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import { exhibitionService } from '../../../services/exhibitions/exhibitionService';
 import { bookingService } from '../../../services/bookings/bookingService';
 import { Exhibition, Booking } from '../../../types';
@@ -9,8 +10,15 @@ import { BackButton } from '../../../components/ui/BackButton';
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { formatDisplayDate } from '../../../utils/date';
 import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import {
+  downloadReceiptPdf,
+  getLatestBookingReceiptTarget,
+} from '../../../utils/downloadReceiptPdf';
 import { AdminRegisterExhibitorModal } from '../components/AdminRegisterExhibitorModal';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
+import { ContractFormModal } from '../../bookings/components/ContractFormModal';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
+import { buildContractDataFromBooking } from '../../bookings/components/contractUtils';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { TablePagination } from '../../../components/ui/TablePagination';
 import { EventSelectorDropdown } from '../../../components/ui/EventSelectorDropdown';
@@ -33,6 +41,7 @@ import {
   Layers,
   Clock,
   X,
+  FileText,
 } from 'lucide-react';
 
 export const AdminEventRegistrationPage: React.FC = () => {
@@ -63,7 +72,12 @@ export const AdminEventRegistrationPage: React.FC = () => {
   useEffect(() => {
     const navNotification = (location.state as any)?.notification;
     if (navNotification) {
-      setSuccessBanner(navNotification.message || navNotification.title || 'Exhibition saved successfully.');
+      const msg = navNotification.message || navNotification.title || 'Exhibition saved successfully.';
+      if (navNotification.type === 'error') {
+        toast.error(msg);
+      } else {
+        toast.success(msg);
+      }
       window.history.replaceState({}, document.title);
     }
   }, [location.state]);
@@ -106,8 +120,9 @@ export const AdminEventRegistrationPage: React.FC = () => {
   // Modal & Share States
   const [selectedExhibitionForReg, setSelectedExhibitionForReg] = useState<Exhibition | null>(null);
   const [inspectedBooking, setInspectedBooking] = useState<Booking | null>(null);
+  const [contractBooking, setContractBooking] = useState<Booking | null>(null);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
   const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
-  const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
 
   const handleShareEvent = async (e: Exhibition) => {
@@ -224,9 +239,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
 
   const handleRegistrationSuccess = (newBooking: any) => {
     const bookingRef = newBooking?.bookingReference || newBooking?.data?.bookingReference || 'N/A';
-    setSuccessBanner(
-      `Registration created successfully! Reference: ${bookingRef}. Stalls allocated.`
-    );
+    toast.success(`Registration created successfully! Reference: ${bookingRef}. Stalls allocated.`);
     // Optimistically update adminBookings immediately so statistics update without delay
     if (newBooking) {
       const formattedBooking: Booking = {
@@ -248,7 +261,6 @@ export const AdminEventRegistrationPage: React.FC = () => {
     fetchExhibitions();
     fetchRegisteredBookings(registrarFilterRef.current, balanceOnlyFilterRef.current, deskScopeRef.current);
     setActiveTab('ADMIN_DATA');
-    setTimeout(() => setSuccessBanner(null), 8000);
   };
 
   const currentUpcomingEvent = useMemo(() => {
@@ -489,23 +501,6 @@ export const AdminEventRegistrationPage: React.FC = () => {
           </p>
         </div>
       </div>
-
-      {/* Success Notification Banner */}
-      {successBanner && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-semibold flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>{successBanner}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setSuccessBanner(null)}
-            className="text-emerald-700 hover:text-emerald-900 font-bold ml-4"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800">
@@ -1232,21 +1227,81 @@ export const AdminEventRegistrationPage: React.FC = () => {
                               <span>Pay</span>
                             </button>
                           )}
+                        {b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && (
+                          <button
+                            type="button"
+                            title="View, Download, or Send Stall Registration Contract Form"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              setContractBooking(b);
+                              try {
+                                const full = await bookingService.getBookingById(b.id);
+                                if (full) setContractBooking((full as any).data || full);
+                              } catch {
+                                // Keep row booking
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950 dark:hover:bg-amber-900 border border-amber-200 dark:border-amber-800 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                            <span>Contract</span>
+                          </button>
+                        )}
                         {Number(b.paidAmount || 0) > 0 &&
                           b.status !== 'CANCELLED' &&
+                          b.status !== 'EXPIRED' && (() => {
+                            const receiptTarget = getLatestBookingReceiptTarget(b);
+                            if (!receiptTarget) return null;
+                            const sp = (b.payments || []).filter((p: any) => p.status === 'SUCCESS');
+                            const latestP = sp[sp.length - 1];
+                            return (
+                              <>
+                                <button
+                                  type="button"
+                                  title="View latest Payment Receipt"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setViewingReceipt(receiptTarget);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                                  <span>View Receipt</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Download Payment Receipt"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    downloadReceiptPdf(
+                                      latestP || receiptTarget.id,
+                                      `Receipt-${receiptTarget.label || b.bookingReference}.pdf`
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
+                                  <span>Receipt</span>
+                                </button>
+                              </>
+                            );
+                          })()}
+                        {Number(b.paidAmount || 0) > 0 &&
+                          Number(b.balanceAmount ?? 0) <= 0 &&
+                          b.status !== 'CANCELLED' &&
                           b.status !== 'EXPIRED' &&
-                          b.paymentStatus !== 'UNPAID' && (
+                          (b.paymentStatus === 'PAID_FULL' || b.paymentStatus === 'PAID') && (
                             <button
                               type="button"
-                              title="Download Tax Invoice / Bill"
+                              title="Download Official Tax Invoice"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 downloadInvoicePdf(b);
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                             >
-                              <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
-                              <span>Bill</span>
+                              <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                              <span>Invoice</span>
                             </button>
                         )}
                           </div>
@@ -1290,6 +1345,25 @@ export const AdminEventRegistrationPage: React.FC = () => {
         }}
       />
 
+      {/* Admin Contract Form Modal */}
+      {contractBooking && (
+        <ContractFormModal
+          isOpen={!!contractBooking}
+          onClose={() => setContractBooking(null)}
+          data={buildContractDataFromBooking(contractBooking)}
+          bookingId={contractBooking.id}
+          bookingReference={contractBooking.bookingReference}
+          defaultRecipientEmail={contractBooking.contactEmail || contractBooking.company?.email || ''}
+        />
+      )}
+
+      <ReceiptPdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        receiptNumber={viewingReceipt?.label}
+      />
+
       {/* Complete Payment Modal for Pending Balance */}
       {payingBooking && (
         <CompletePaymentModal
@@ -1299,7 +1373,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
           onSuccess={() => {
             setPayingBooking(null);
             fetchRegisteredBookings(registrarFilterRef.current, balanceOnlyFilterRef.current, deskScopeRef.current);
-            setSuccessBanner(`Payment recorded successfully for booking #${payingBooking.bookingReference}`);
+            toast.success(`Payment recorded successfully for booking #${payingBooking.bookingReference}`);
           }}
           isAdminMode={true}
         />

@@ -120,14 +120,6 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
   const viewBoxWidth = Math.max(1140, contentBounds.maxX + 40);
   const viewBoxHeight = Math.max(730, contentBounds.maxY + 40);
   const height = propHeight || Math.round(width * (viewBoxHeight / viewBoxWidth));
-  const _pxPerMeter = layoutData?.gridSize || 20;
-
-  // Center floor plan at 100% zoom (locked scale so user only moves around the floor plan)
-  const _handleFitToScreen = useCallback(() => {
-    setBaseZoomLevel(100);
-    setZoomLevel(100);
-    setPanOffset({ x: 0, y: 0 });
-  }, [setZoomLevel, setBaseZoomLevel]);
 
   const hasAutoFitted = useRef(false);
   useEffect(() => {

@@ -22,7 +22,7 @@ import { TimerExtensionModal } from '../../../components/ui/TimerExtensionModal'
 import { AccountExistsLoginModal } from '../components/wizard/AccountExistsLoginModal';
 import { showAlert } from '../../../stores/dialogStore';
 import { normalizeCountryName } from '../../../data/indianStatesCities';
-import { loadRazorpay } from '../../../utils/razorpay';
+import { loadRazorpay, RAZORPAY_CHECKOUT_DISPLAY_CONFIG } from '../../../utils/razorpay';
 
 function generateFallbackBookingRef() {
   return 'BKG-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000);
@@ -109,8 +109,8 @@ export const BookingWizardPage: React.FC = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Stall Hold Timer & Expiration Popup State (Dynamically configured via STALL_HOLD_DURATION_MINUTES)
-  const [holdDurationMinutes, setHoldDurationMinutes] = useState<number>(10);
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(600); // Defaults to 10 mins (600s)
+  const [holdDurationMinutes, setHoldDurationMinutes] = useState<number>(30);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(1800); // 30 mins (30 * 60)
   const [isTimerActive, setIsTimerActive] = useState<boolean>(false);
   const [isExtensionModalOpen, setIsExtensionModalOpen] = useState<boolean>(false);
   const [isGatewayActive, setIsGatewayActive] = useState<boolean>(false);
@@ -340,7 +340,7 @@ export const BookingWizardPage: React.FC = () => {
     }
   }, [currentStep, selectedStallIds.length, isTimerActive, remainingSeconds, isGatewayActive, paymentStatusState]);
 
-  // Timer Tick Interval (Silent 15-minute expiration trigger, paused during payment gateway / processing)
+  // Timer Tick Interval (Silent 30-minute expiration trigger, paused during payment gateway / processing)
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;
     if (isTimerActive && !isGatewayActive && paymentStatusState !== 'PROCESSING' && remainingSeconds > 0) {
@@ -829,6 +829,7 @@ export const BookingWizardPage: React.FC = () => {
       name: 'Buoyant Media',
       description: `Stall Reservation Booking — Ref: ${booking.bookingReference}`,
       order_id: orderInfo.razorpayOrderId,
+      config: RAZORPAY_CHECKOUT_DISPLAY_CONFIG,
       handler: async function (paymentResponse: any) {
         setIsGatewayActive(true);
         setIsTimerActive(false);
@@ -910,9 +911,6 @@ export const BookingWizardPage: React.FC = () => {
   }
 
   const selectedStallsObj = stalls.filter((s) => selectedStallIds.includes(s.id));
-  const basePrice = selectedStallsObj.reduce((sum, s) => sum + Number(s.price), 0);
-  const effectivePartialPercent = Math.max(50, Math.min(99, partialPercentage));
-  const _payableToday = paymentType === 'PARTIAL' ? Math.round(basePrice * (effectivePartialPercent / 100)) : basePrice;
 
   return (
     <div

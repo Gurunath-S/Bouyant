@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import { Suspense, lazy } from 'react';
 import { createBrowserRouter, Outlet, Navigate, useParams } from 'react-router-dom';
 import { Navbar } from '../components/layout/Navbar';
 import { Sidebar } from '../components/layout/Sidebar';
@@ -334,7 +334,7 @@ export const router = createBrowserRouter([
       {
         path: 'workspace/users',
         element: (
-          <ProtectedRoute allowedRoles={['SUPERADMIN', 'ADMIN', 'STAFF']} requiredPage="governance">
+          <ProtectedRoute allowedRoles={['SUPERADMIN', 'ADMIN']} requiredPage="governance">
             <SuperAdminUsersPage />
           </ProtectedRoute>
         ),
@@ -342,7 +342,7 @@ export const router = createBrowserRouter([
       {
         path: 'workspace/users/:id',
         element: (
-          <ProtectedRoute allowedRoles={['SUPERADMIN', 'ADMIN', 'STAFF']} requiredPage="governance">
+          <ProtectedRoute allowedRoles={['SUPERADMIN', 'ADMIN']} requiredPage="governance">
             <UserGovernanceDetailPage />
           </ProtectedRoute>
         ),

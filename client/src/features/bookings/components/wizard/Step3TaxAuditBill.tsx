@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import { Company, Exhibition, Stall, User } from '../../../../types';
 import { Button } from '../../../../components/ui/Button';
 import { TermsAndConditionsModal } from '../TermsAndConditionsModal';
-import { formatDisplayDate } from '../../../../utils/date';
+import { ContractFormModal } from '../ContractFormModal';
+import { buildContractDataFromPreview } from '../contractUtils';
+import { bookingService } from '../../../../services/bookings/bookingService';
+import { formatDisplayDate, getPaymentDueDateBounds, toLocalDateString } from '../../../../utils/date';
 import { getStallAreaSqMt, formatStallArea } from '../../../../utils/stallArea';
 import type { CreateBookingPayload } from '../../../../services/bookings/bookingService';
 import {AdminPaymentModeSelector} from './AdminPaymentModeSelector';
@@ -20,6 +23,9 @@ import {
   MapPin,
   CheckCircle2,
   LayoutGrid,
+  Eye,
+  Download,
+  Loader2,
 } from 'lucide-react';
 
 interface Step3TaxAuditBillProps {
@@ -61,6 +67,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   showAdminControls = false,
 }) => {
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
+  const [isContractModalOpen, setIsContractModalOpen] = useState(false);
+  const [downloadingContract, setDownloadingContract] = useState(false);
   const [termsError, setTermsError] = useState(false);
   const [discountMode, setDiscountMode] = useState<'AMOUNT' | 'PERCENT'>('AMOUNT');
   const [discountValue, setDiscountValue] = useState<number>(0);
@@ -71,12 +79,28 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
     chequeNumber: '',
     bankName: '',
     chequeDate: '',
-    referenceNote: '',
   });
+  const [referenceNote, setReferenceNote] = useState('');
   const [nextPaymentDate, setNextPaymentDate] = useState<Date | null>(null);
   const [dateError, setDateError] = useState(false);
-  const today = new Date();
-  const minDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  const dueDateBounds = React.useMemo(
+    () => getPaymentDueDateBounds(exhibition),
+    [exhibition]
+  );
+  const { minDate, maxDate, deadlineDate, deadlineLabel } = dueDateBounds;
+
+  const nextPaymentDateStr = nextPaymentDate ? toLocalDateString(nextPaymentDate) : '';
+  const dueDateValidationError = React.useMemo(() => {
+    if (!nextPaymentDateStr) return null;
+    if (nextPaymentDateStr < minDate) {
+      return 'Next payment due date cannot be in the past.';
+    }
+    if (maxDate && nextPaymentDateStr > maxDate) {
+      return `Next payment due date must be on or before ${formatDisplayDate(deadlineDate || maxDate)}.`;
+    }
+    return null;
+  }, [nextPaymentDateStr, minDate, maxDate, deadlineDate]);
 
   const basePrice = selectedStalls.reduce((sum, s) => sum + Number(s.price), 0);
   const isPartial = paymentType === 'PARTIAL';
@@ -115,12 +139,6 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   const unpaidBase = isPartial ? Math.max(0, basePrice - billBaseAmount) : 0;
   const unpaidGst = Math.round(unpaidBase * 0.18);
   const remainingBalance = unpaidBase + unpaidGst;
-
-  const fallbackStartDate = React.useMemo(() => new Date(Date.now() + 30 * 86400000), []);
-  const eventStartDate = exhibition ? new Date(exhibition.startDate) : fallbackStartDate;
-  const deadlineDate = new Date(eventStartDate.getTime() - 15 * 24 * 60 * 60 * 1000);
-  const formattedDeadline = formatDisplayDate(deadlineDate);
-  const maxDate = `${deadlineDate.getFullYear()}-${String(deadlineDate.getMonth() + 1).padStart(2, '0')}-${String(deadlineDate.getDate()).padStart(2, '0')}`;
 
   const handlePaymentPayload = () => {
     const apiPaymentType: CreateBookingPayload['paymentType'] = isPartial ? 'Partial' : 'FullPayment';
@@ -180,21 +198,23 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
             String(nextPaymentDate.getDate()).padStart(2, '0'),
     ].join('-'),
    }),
-   ...(isChequePayment && {
-  chequeDetails: {
-    chequeNumber: chequeDetails.chequeNumber.trim(),
-    bankName: chequeDetails.bankName.trim(),
-    chequeDate: chequeDetails.chequeDate,
-    referenceNote: chequeDetails.referenceNote?.trim() || undefined,
-  },
-}),
+  ...(isChequePayment && {
+      chequeDetails: {
+        chequeNumber: chequeDetails.chequeNumber.trim(),
+        bankName: chequeDetails.bankName.trim(),
+        chequeDate: chequeDetails.chequeDate,
+      },
+    }),
+    ...(referenceNote.trim() && {
+      referenceNote: referenceNote.trim(),
+    }),
     };
 
     onProceedToPayment(payload);
   };
 
   const handlePayClick = () => {
-    if (isPartial && !nextPaymentDate) {
+    if (isPartial && (!nextPaymentDate || dueDateValidationError)) {
       setDateError(true);
       return;
     }
@@ -487,6 +507,9 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               </label>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 We’ll email you an automated reminder 1 day prior to this date.
+                {maxDate
+                  ? ` (Allowed up to ${formatDisplayDate(deadlineDate || maxDate)})`
+                  : ' (Select any date from today onwards)'}
               </p>
             </div>
             <input
@@ -494,11 +517,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               type="date"
               min={minDate}
               max={maxDate}
-              value={
-                nextPaymentDate
-                  ? `${nextPaymentDate.getFullYear()}-${String(nextPaymentDate.getMonth() + 1).padStart(2, '0')}-${String(nextPaymentDate.getDate()).padStart(2, '0')}`
-                  : ''
-              }
+              value={nextPaymentDateStr}
               onChange={(e) => {
                 const value = e.target.value;
                 setNextPaymentDate(value ? new Date(`${value}T00:00:00`) : null);
@@ -506,19 +525,28 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               }}
               required
               className={`px-3 py-2 text-xs font-semibold rounded-lg border ${
-                dateError ? 'border-red-500 ring-2 ring-red-400' : 'border-slate-300 dark:border-slate-600'
+                (dateError && !nextPaymentDate) || dueDateValidationError
+                  ? 'border-red-500 ring-2 ring-red-400'
+                  : 'border-slate-300 dark:border-slate-600'
               } bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#9cc542] shrink-0`}
             />
           </div>
-          {dateError && !nextPaymentDate && (
+          {dueDateValidationError ? (
             <p className="text-[11px] font-bold text-red-600 dark:text-red-400">
-              Please select a payment due date for the remaining balance before proceeding.
+              {dueDateValidationError}
             </p>
+          ) : (
+            dateError &&
+            !nextPaymentDate && (
+              <p className="text-[11px] font-bold text-red-600 dark:text-red-400">
+                Please select a payment due date for the remaining balance before proceeding.
+              </p>
+            )
           )}
-
+              {user && user?.role!=='CLIENT'&&(
                 <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-3 rounded-xl border border-amber-200 dark:border-amber-800">
                   <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Custom Advance %:</span>
-                                    <input
+                   <input
                     type="number"
                     min="10"
                     max="99"
@@ -542,6 +570,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                     <b className="font-mono text-slate-800 dark:text-slate-200 font-extrabold">₹{unpaidBase.toLocaleString('en-IN')}</b> + 18% GST)
                   </span>
                 </div>
+              )}
+                
 
                 <div className="p-3 bg-amber-100/70 dark:bg-amber-950/60 border-l-4 border-amber-500 rounded-r-xl text-xs text-amber-900 dark:text-amber-200 font-medium flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -563,6 +593,22 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 </div>
               </div>
             )}
+                    {/* Optional Reference / Remarks Note (For all payment modes) */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-1.5">
+          <label htmlFor="bookingReferenceNote" className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+            <span>Reference / Depositor Note <span className="text-slate-400 font-normal">(Optional)</span></span>
+            <span className="text-[10px] text-slate-400 font-normal">Max 500 chars</span>
+          </label>
+          <input
+            id="bookingReferenceNote"
+            type="text"
+            maxLength={500}
+            placeholder="e.g. Transaction UTR, Depositor name, or booking note..."
+            value={referenceNote}
+            onChange={(e) => setReferenceNote(e.target.value)}
+            className="w-full text-xs font-medium bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 outline-none focus:ring-2 focus:ring-[#9cc542] text-slate-900 dark:text-white"
+          />
+        </div>
           </div>
 
        {/* Admin Payment Mode Selector Component */}
@@ -574,6 +620,135 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               onChangeChequeDetails={setChequeDetails}
             />
           )}
+
+          {/* Admin-Only Pre-Payment Contract Form Preview & Download Card */}
+          {isAdmin && selectedCompany && selectedStalls.length > 0 && (() => {
+            const liveContractData = buildContractDataFromPreview({
+              exhibition,
+              company: selectedCompany,
+              stalls: selectedStalls,
+              paymentType,
+              partialPercentage: effectivePartialPercent,
+              paymentMode: paymentExecutionMethod,
+              chequeDetails,
+              discountAmount: discountValue,
+              discountType: discountMode,
+              referenceNote,
+              organizerSpCode: user?.spcode || undefined,
+              organizerName: user?.name || undefined,
+              stallSpaceType: selectedCompany.stallSpaceType ?? null,
+            });
+            const previewPayload = {
+              exhibitionId: exhibition.id,
+              companyId: selectedCompany.id,
+              stallIds: selectedStalls.map((s) => s.id),
+              paymentType,
+              partialPercentage: effectivePartialPercent,
+              paymentMode: paymentExecutionMethod,
+              chequeDetails: paymentExecutionMethod === 'CHEQUE' ? chequeDetails : undefined,
+              discountAmount: discountValue,
+              discountType: discountMode,
+              referenceNote: referenceNote.trim() || undefined,
+              stallSpaceType: selectedCompany.stallSpaceType ?? null,
+            };
+
+            return (
+              <>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border-2 border-amber-300/70 dark:border-amber-700/50 shadow-sm space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-700 dark:text-amber-300">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="font-black text-[#012970] dark:text-slate-100 text-sm">
+                          Stall Registration Contract Form (Before Payment)
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Live-synced with your selected payment plan ({isPartial ? `Partial ${effectivePartialPercent}% + 1 blank line` : 'Full Payment'}) and mode ({paymentExecutionMethod === 'ONLINE_RAZORPAY' ? 'ONLINE' : paymentExecutionMethod}).
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsContractModalOpen(true)}
+                        leftIcon={<Eye className="w-3.5 h-3.5 text-[#09539b]" />}
+                      >
+                        Preview Form
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        disabled={downloadingContract}
+                        onClick={async () => {
+                          try {
+                            setDownloadingContract(true);
+                            await bookingService.previewContractFormPdf(
+                              previewPayload,
+                              `Contract-${selectedCompany.name || 'Preview'}.pdf`
+                            );
+                          } finally {
+                            setDownloadingContract(false);
+                          }
+                        }}
+                        leftIcon={
+                          downloadingContract ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )
+                        }
+                        className="bg-[#09539b] hover:bg-[#07427d] text-white"
+                      >
+                        {downloadingContract ? 'Generating...' : 'Download Contract'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Live Payment Details Row Snapshot */}
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <span>Contract Payment Details Preview</span>
+                      <span className={isPartial ? 'text-amber-600' : 'text-emerald-600'}>
+                        {isPartial ? '1 Filled + 1 Empty Balance Row' : '1 Filled Row (Settled)'}
+                      </span>
+                    </div>
+                    {liveContractData.paymentRows.map((row, rIdx) => (
+                      <div
+                        key={rIdx}
+                        className="grid grid-cols-2 sm:grid-cols-4 gap-2 px-2.5 py-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 font-mono text-[10.5px]"
+                      >
+                        <span className="truncate">
+                          <b className="text-slate-400 font-sans">AMT:</b> {row.isEmpty ? '_________' : row.totalAmount}
+                        </span>
+                        <span className="truncate">
+                          <b className="text-slate-400 font-sans">MODE:</b> {row.isEmpty ? '_________' : row.mode}
+                        </span>
+                        <span className="truncate">
+                          <b className="text-slate-400 font-sans">BANK:</b> {row.isEmpty ? '_________' : (row.bankBranch || '_________')}
+                        </span>
+                        <span className="truncate">
+                          <b className="text-slate-400 font-sans">DATED:</b> {row.isEmpty ? '_________' : (row.dated || '_________')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <ContractFormModal
+                  isOpen={isContractModalOpen}
+                  onClose={() => setIsContractModalOpen(false)}
+                  data={liveContractData}
+                  previewPdfPayload={previewPayload}
+                />
+              </>
+            );
+          })()}
 
         </div>
 
@@ -722,7 +897,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] md:text-xs lg:text-[10px] xl:text-[11px] text-amber-600 dark:text-amber-300 font-medium italic pt-0.5">
-                    Due 15 days before event ({formattedDeadline})
+                    {deadlineLabel}
                   </p>
                 </>
               )}
@@ -770,7 +945,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 size="lg"
                 disabled={
                   payableToday <= 0 ||
-                  (isPartial && nextPaymentDate === null) ||
+                  (isPartial && (nextPaymentDate === null || Boolean(dueDateValidationError))) ||
                   (isAdmin &&
                     paymentExecutionMethod === 'CHEQUE' &&
                     (!chequeDetails.chequeNumber.trim() ||
@@ -786,6 +961,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                   ? 'No Payment Required'
                   : isPartial && nextPaymentDate === null
                     ? 'Select Due Date to Pay'
+                    : isPartial && dueDateValidationError
+                      ? 'Fix Due Date to Pay'
                     : isAdmin &&
                         paymentExecutionMethod === 'CHEQUE' &&
                         (!chequeDetails.chequeNumber.trim() ||
@@ -818,7 +995,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 ) : (
                   <>
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                    <span>Secured by Razorpay • UPI, Cards, NetBanking</span>
+                    <span>Secured by Razorpay • UPI, Cards & NetBanking</span>
                   </>
                 )}
               </div>

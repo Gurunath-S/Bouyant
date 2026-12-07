@@ -193,17 +193,6 @@ export const GenericVisualStudio: React.FC<GenericVisualStudioProps> = ({
   const [isLeftCollapsed, setIsLeftCollapsed] = useState<boolean>(false);
   const [isRightCollapsed, setIsRightCollapsed] = useState<boolean>(false);
 
-  const isMaxCanvas = isLeftCollapsed && isRightCollapsed;
-  const _handleToggleMaxCanvas = () => {
-    if (isMaxCanvas) {
-      setIsLeftCollapsed(false);
-      setIsRightCollapsed(false);
-    } else {
-      setIsLeftCollapsed(true);
-      setIsRightCollapsed(true);
-    }
-  };
-
   // Canvas Display State
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });

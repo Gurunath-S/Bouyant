@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import { userService } from '../../../services/users/userService';
 import { AdminStaffUser } from '../../../types';
 import { BackButton } from '../../../components/ui/BackButton';
@@ -9,7 +10,13 @@ import { Input } from '../../../components/ui/Input';
 import { PaymentStatusBadge } from '../../../components/ui/Badge';
 import { showConfirm } from '../../../stores/dialogStore';
 import { formatDisplayDate } from '../../../utils/date';
+import { buildChangedUserUpdatePayload } from '../utils/userEditUtils';
 import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import {
+  downloadReceiptPdf,
+  getPaymentReceiptTarget,
+} from '../../../utils/downloadReceiptPdf';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 import {
   ShieldCheck,
   UserCheck,
@@ -48,7 +55,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
-import { getUserEffectivePageAccess } from '../../../config/pageAccess';
+import { getUserEffectivePageAccess, sanitizeRolePageAccess } from '../../../config/pageAccess';
 import { useAuthStore } from '../../../stores/authStore';
 
 const PAGE_ICON_CONFIG: Record<
@@ -137,7 +144,6 @@ export const UserGovernanceDetailPage: React.FC = () => {
   const [paymentSearchQuery, setPaymentSearchQuery] = useState('');
   const [stallSearchQuery, setStallSearchQuery] = useState('');
   const [togglingStatus, setTogglingStatus] = useState(false);
-  const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Reset Password State
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
@@ -153,6 +159,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
   const canModifyThisUser = isSuperAdmin || user?.role !== 'SUPERADMIN';
   const allowedEditRoles = isSuperAdmin ? (['SUPERADMIN', 'ADMIN', 'STAFF'] as const) : (['ADMIN', 'STAFF'] as const);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
   const [deletingUser, setDeletingUser] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -176,6 +183,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
     spcode: '',
   });
   const [editPassword, setEditPassword] = useState('');
+  const [changeEditPassword, setChangeEditPassword] = useState(false);
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [editSendNotificationEmail, setEditSendNotificationEmail] = useState(true);
   const [bookingSearchQuery, setBookingSearchQuery] = useState('');
@@ -206,7 +214,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
         ? (user.role as any)
         : 'ADMIN';
     setEditUserRole(role);
-    setEditUserPages(getUserEffectivePageAccess(user));
+    setEditUserPages(sanitizeRolePageAccess(role, getUserEffectivePageAccess(user)));
     setEditForm({
       name: user.name || '',
       email: user.email || '',
@@ -215,6 +223,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
       spcode: user.spcode || '',
     });
     setEditPassword('');
+    setChangeEditPassword(false);
     setShowEditPassword(false);
     setEditSendNotificationEmail(true);
     setEditModalError(null);
@@ -224,7 +233,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
   const handleEditRoleChange = (newRole: 'SUPERADMIN' | 'ADMIN' | 'STAFF') => {
     setEditUserRole(newRole);
-    setEditUserPages([...(DEFAULT_ROLE_PAGE_ACCESS[newRole] || ['dashboard'])]);
+    setEditUserPages(sanitizeRolePageAccess(newRole, [...(DEFAULT_ROLE_PAGE_ACCESS[newRole] || ['dashboard'])]));
     if (editFieldErrors.pageAccess) {
       setEditFieldErrors((prev) => ({ ...prev, pageAccess: undefined }));
     }
@@ -300,7 +309,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
       }
     }
 
-    if (trimmedPassword && trimmedPassword.length < 8) {
+    if (changeEditPassword && trimmedPassword && trimmedPassword.length < 8) {
       errors.password = 'Password must be at least 8 characters long';
     }
 
@@ -320,54 +329,54 @@ export const UserGovernanceDetailPage: React.FC = () => {
     }
 
     try {
-      setSavingEdit(true);
-      const payload: any = {
+      const payload = buildChangedUserUpdatePayload(user, {
         name: trimmedName,
         email: trimmedEmail,
         username: trimmedUsername,
         phone: trimmedPhone,
+        spcode: trimmedSpcode,
         role: editUserRole,
-      };
+        pageAccess: editUserPages,
+        password: changeEditPassword ? trimmedPassword : '',
+        sendNotificationEmail: editSendNotificationEmail,
+      });
 
-      if (!isClient) {
-        payload.spcode = trimmedSpcode;
-        payload.pageAccess = editUserPages;
-      } else {
-        payload.spcode = trimmedSpcode || undefined;
-        payload.pageAccess = [];
+      if (Object.keys(payload).length === 0) {
+        setIsEditModalOpen(false);
+        setEditModalError(null);
+        setEditFieldErrors({});
+        setEditPassword('');
+        setChangeEditPassword(false);
+        toast.info(`No changes made to "${user.name}".`);
+        return;
       }
 
-      if (trimmedPassword) {
-        payload.password = trimmedPassword;
-        payload.sendNotificationEmail = editSendNotificationEmail;
-      }
-
+      setSavingEdit(true);
       const updated = await userService.updateUser(user.id, payload);
       setUser((prev) =>
         prev
           ? {
-              ...prev,
-              name: updated.name,
-              email: updated.email,
-              username: updated.username,
-              phone: updated.phone,
-              spcode: updated.spcode,
-              role: updated.role,
-              pageAccess: updated.pageAccess,
-              company: updated.company || prev.company,
-            }
+            ...prev,
+            name: updated.name,
+            email: updated.email,
+            username: updated.username,
+            phone: updated.phone,
+            spcode: updated.spcode,
+            role: updated.role,
+            pageAccess: updated.pageAccess,
+            company: updated.company || prev.company,
+          }
           : null
       );
-      setActionNotice({
-        type: 'success',
-        message: `User "${updated.name}" profile updated successfully!${trimmedPassword ? ' Password updated.' : ''}`,
-      });
+      toast.success(
+        `User "${updated.name}" profile updated successfully!${payload.password ? ' New password has been applied.' : ''}`
+      );
       setIsEditModalOpen(false);
       setEditModalError(null);
       setEditFieldErrors({});
       setEditPassword('');
+      setChangeEditPassword(false);
       setSavingEdit(false);
-      setTimeout(() => setActionNotice(null), 5000);
       fetchUserData().catch((fetchErr) => {
         console.warn('Background fetchUserData failed:', fetchErr);
       });
@@ -390,21 +399,14 @@ export const UserGovernanceDetailPage: React.FC = () => {
         sendNotificationEmail,
         resetUsername.trim() || undefined
       );
-      setActionNotice({
-        type: 'success',
-        message: res.message || 'Password reset successfully.',
-      });
+      toast.success(res.message || 'Password reset successfully.');
       setIsResetModalOpen(false);
       setNewPassword('');
       if (resetUsername.trim()) {
         setUser((prev) => (prev ? { ...prev, username: resetUsername.trim() } : null));
       }
-      setTimeout(() => setActionNotice(null), 5000);
     } catch (err: any) {
-      setActionNotice({
-        type: 'error',
-        message: err?.response?.data?.message || err?.message || 'Failed to reset password.',
-      });
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to reset password.');
     } finally {
       setResettingPassword(false);
     }
@@ -447,17 +449,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
       setTogglingStatus(true);
       const updated = await userService.toggleStatus(user.id, nextState);
       setUser((prev) => (prev ? { ...prev, isActive: updated.isActive } : null));
-      setActionNotice({
-        type: 'success',
-        message: `Account status updated: ${user.name} is now ${nextState ? 'Active' : 'Deactivated'}.`,
-      });
-      setTimeout(() => setActionNotice(null), 5000);
+      toast.success(`Account status updated: ${user.name} is now ${nextState ? 'Active' : 'Deactivated'}.`);
     } catch (err: any) {
       console.error('Failed to toggle status:', err);
-      setActionNotice({
-        type: 'error',
-        message: err?.response?.data?.message || 'Failed to update account state.',
-      });
+      toast.error(err?.response?.data?.message || 'Failed to update account state.');
     } finally {
       setTogglingStatus(false);
     }
@@ -468,14 +463,11 @@ export const UserGovernanceDetailPage: React.FC = () => {
     try {
       setDeletingUser(true);
       await userService.deleteUser(user.id);
+      toast.success(`User account "${user.name}" permanently deleted.`);
       navigate('/workspace/users');
     } catch (err: any) {
-      setActionNotice({
-        type: 'error',
-        message: err?.response?.data?.message || err?.message || 'Failed to delete user account.',
-      });
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to delete user account.');
       setIsDeleteModalOpen(false);
-      setTimeout(() => setActionNotice(null), 5000);
     } finally {
       setDeletingUser(false);
     }
@@ -700,32 +692,6 @@ export const UserGovernanceDetailPage: React.FC = () => {
         <BackButton to="/workspace/users" label="Back to User Governance" />
       </div>
 
-      {/* Action Toast Alert */}
-      {actionNotice && (
-        <div
-          className={`p-4 rounded-2xl border text-xs flex items-center justify-between animate-fadeIn ${
-            actionNotice.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-50 dark:bg-rose-950/70 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-300'
-          }`}
-        >
-          <div className="flex items-center gap-2 font-bold">
-            {actionNotice.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600" />
-            )}
-            <span>{actionNotice.message}</span>
-          </div>
-          <button
-            onClick={() => setActionNotice(null)}
-            className="text-xs opacity-60 hover:opacity-100 font-bold"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
       {/* Hero Profile Banner Card */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs relative overflow-hidden">
         <div className="absolute top-0 right-0 w-96 h-96 bg-purple-500/5 rounded-full blur-3xl pointer-events-none" />
@@ -733,15 +699,14 @@ export const UserGovernanceDetailPage: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div className="flex items-start sm:items-center gap-4">
             <div
-              className={`w-16 h-16 rounded-2xl font-black text-2xl flex items-center justify-center shrink-0 shadow-xs ring-4 ${
-                user.role === 'SUPERADMIN'
-                  ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 ring-amber-300 dark:ring-amber-800'
-                  : user.role === 'ADMIN'
+              className={`w-16 h-16 rounded-2xl font-black text-2xl flex items-center justify-center shrink-0 shadow-xs ring-4 ${user.role === 'SUPERADMIN'
+                ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 ring-amber-300 dark:ring-amber-800'
+                : user.role === 'ADMIN'
                   ? 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 ring-purple-300 dark:ring-purple-800'
                   : user.role === 'STAFF'
-                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 ring-emerald-300 dark:ring-emerald-800'
-                  : 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 ring-blue-300 dark:ring-blue-800'
-              }`}
+                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 ring-emerald-300 dark:ring-emerald-800'
+                    : 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 ring-blue-300 dark:ring-blue-800'
+                }`}
             >
               {user.name.charAt(0).toUpperCase()}
             </div>
@@ -835,17 +800,16 @@ export const UserGovernanceDetailPage: React.FC = () => {
               onClick={handleToggleStatus}
               disabled={togglingStatus || !canModifyThisUser || currentUser?.id === user.id}
               leftIcon={<Power className="w-4 h-4" />}
-              className={`font-black text-xs rounded-xl shadow-xs disabled:opacity-40 disabled:cursor-not-allowed ${
-                user.isActive
-                  ? 'border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-950/50'
-                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-              }`}
+              className={`font-black text-xs rounded-xl shadow-xs disabled:opacity-40 disabled:cursor-not-allowed ${user.isActive
+                ? 'border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-950/50'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
               title={
                 !canModifyThisUser
                   ? 'Only Super Administrators can alter Super Admin account status'
                   : currentUser?.id === user.id
-                  ? 'You cannot deactivate your own account'
-                  : undefined
+                    ? 'You cannot deactivate your own account'
+                    : undefined
               }
             >
               {togglingStatus ? 'Updating...' : user.isActive ? 'Deactivate Login' : 'Activate User Account'}
@@ -867,10 +831,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
                 !canModifyThisUser
                   ? 'Only Super Administrators can delete Super Admin accounts'
                   : user.email?.toLowerCase() === 'superadmin@buoyantmedia.com'
-                  ? 'Root Super Administrator account cannot be deleted'
-                  : currentUser?.id === user.id
-                  ? 'You cannot delete your own account'
-                  : `Delete user account for ${user.name}`
+                    ? 'Root Super Administrator account cannot be deleted'
+                    : currentUser?.id === user.id
+                      ? 'You cannot delete your own account'
+                      : `Delete user account for ${user.name}`
               }
             >
               Delete Account
@@ -1020,11 +984,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
           <>
             <button
               onClick={() => setActiveTab('overview')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'overview'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'overview'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <Briefcase className="w-3.5 h-3.5" />
               Client Overview
@@ -1032,11 +995,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('bookings')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'bookings'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'bookings'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
               Stall Bookings & Invoices ({bookings.length})
@@ -1044,11 +1006,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('payments')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'payments'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'payments'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <CreditCard className="w-3.5 h-3.5" />
               Payments & Ledger ({allPayments.length})
@@ -1056,11 +1017,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('stalls')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'stalls'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'stalls'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <Layers className="w-3.5 h-3.5" />
               Allocated Stalls ({allAllocatedStalls.length})
@@ -1068,11 +1028,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('organization')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'organization'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'organization'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <Building2 className="w-3.5 h-3.5" />
               Exhibitor Entity & Profile
@@ -1082,11 +1041,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
           <>
             <button
               onClick={() => setActiveTab('overview')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'overview'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'overview'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <Briefcase className="w-3.5 h-3.5" />
               Works Overview & Timeline
@@ -1094,11 +1052,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('exhibitions')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'exhibitions'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'exhibitions'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <Layers className="w-3.5 h-3.5" />
               Exhibitions Created ({exhibitions.length})
@@ -1106,11 +1063,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('bookings')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'bookings'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'bookings'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
               Sales & Attributed Bookings ({bookings.length})
@@ -1118,11 +1074,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('permissions')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'permissions'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'permissions'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <Lock className="w-3.5 h-3.5" />
               Page Access & Permissions ({effectivePages.length})
@@ -1130,11 +1085,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('organization')}
-              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
-                activeTab === 'organization'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${activeTab === 'organization'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
             >
               <Building2 className="w-3.5 h-3.5" />
               Entity & Profile
@@ -1267,7 +1221,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                                 }}
                                 className="text-[10px] py-0.5 px-2 font-bold"
                               >
-                                PDF
+                                Invoice
                               </Button>
                             </div>
                           </div>
@@ -1314,11 +1268,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
                                 {p.paymentReference}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                                  isSuccess
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                                }`}
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${isSuccess
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                  }`}
                               >
                                 {p.status}
                               </span>
@@ -1336,17 +1289,37 @@ export const UserGovernanceDetailPage: React.FC = () => {
                             <span className="font-mono font-black text-sm text-emerald-600 dark:text-emerald-400 block">
                               ₹{amt.toLocaleString('en-IN')}
                             </span>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                const targetId = p.invoice?.id || p.id;
-                                downloadInvoicePdf(targetId, p.paymentReference || p.bookingReference);
-                              }}
-                              className="text-[10px] py-0.5 px-2 font-bold"
-                            >
-                              PDF Bill
-                            </Button>
+                            <div className="flex items-center justify-end gap-1">
+                              {p.status === 'SUCCESS' && getPaymentReceiptTarget(p) && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setViewingReceipt(getPaymentReceiptTarget(p))}
+                                  className="text-[10px] py-0.5 px-2 font-bold text-purple-700"
+                                >
+                                  View Receipt
+                                </Button>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  const receiptTarget = getPaymentReceiptTarget(p);
+                                  if (p.status === 'SUCCESS' && receiptTarget) {
+                                    downloadReceiptPdf(
+                                      p,
+                                      `Receipt-${receiptTarget.label || p.paymentReference || p.bookingReference}.pdf`
+                                    );
+                                  } else {
+                                    const targetId = p.invoice?.id || p.id;
+                                    downloadInvoicePdf(targetId, p.paymentReference || p.bookingReference);
+                                  }
+                                }}
+                                className="text-[10px] py-0.5 px-2 font-bold"
+                              >
+                                {p.status === 'SUCCESS' && getPaymentReceiptTarget(p) ? 'Receipt' : 'Invoice'}
+                              </Button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -1390,13 +1363,12 @@ export const UserGovernanceDetailPage: React.FC = () => {
                               {ex.eventCode || 'EX'}-{ex.edition || '01'}
                             </span>
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
-                                ex.status === 'PUBLISHED'
-                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                  : ex.status === 'COMPLETED'
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${ex.status === 'PUBLISHED'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : ex.status === 'COMPLETED'
                                   ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
                                   : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                              }`}
+                                }`}
                             >
                               {ex.status}
                             </span>
@@ -1550,13 +1522,12 @@ export const UserGovernanceDetailPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-3.5">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                            ex.status === 'PUBLISHED'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : ex.status === 'COMPLETED'
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${ex.status === 'PUBLISHED'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : ex.status === 'COMPLETED'
                               ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
                               : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                          }`}
+                            }`}
                         >
                           {ex.status}
                         </span>
@@ -1767,7 +1738,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                               }}
                               className="text-xs py-1 px-2.5 font-bold"
                             >
-                              PDF
+                              Invoice
                             </Button>
                           </div>
                         </td>
@@ -1886,11 +1857,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
                         </td>
                         <td className="px-3.5 py-3.5">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                              isSuccess
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                            }`}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${isSuccess
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                              }`}
                           >
                             {p.status}
                           </span>
@@ -1899,17 +1869,37 @@ export const UserGovernanceDetailPage: React.FC = () => {
                           {formatDisplayDate(p.paidAt || p.createdAt)}
                         </td>
                         <td className="px-3.5 py-3.5 text-center">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              const targetId = p.invoice?.id || p.id;
-                              downloadInvoicePdf(targetId, p.paymentReference || p.bookingReference);
-                            }}
-                            className="text-xs py-1 px-2.5 font-bold"
-                          >
-                            PDF Bill
-                          </Button>
+                          <div className="inline-flex items-center gap-1.5 justify-center">
+                            {p.status === 'SUCCESS' && getPaymentReceiptTarget(p) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setViewingReceipt(getPaymentReceiptTarget(p))}
+                                className="text-xs py-1 px-2.5 font-bold text-purple-700"
+                              >
+                                View Receipt
+                              </Button>
+                            )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                const receiptTarget = getPaymentReceiptTarget(p);
+                                if (p.status === 'SUCCESS' && receiptTarget) {
+                                  downloadReceiptPdf(
+                                    p,
+                                    `Receipt-${receiptTarget.label || p.paymentReference || p.bookingReference}.pdf`
+                                  );
+                                } else {
+                                  const targetId = p.invoice?.id || p.id;
+                                  downloadInvoicePdf(targetId, p.paymentReference || p.bookingReference);
+                                }
+                              }}
+                              className="text-xs py-1 px-2.5 font-bold"
+                            >
+                              {p.status === 'SUCCESS' && getPaymentReceiptTarget(p) ? 'Receipt' : 'Invoice'}
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2048,11 +2038,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
               return (
                 <div
                   key={page.id}
-                  className={`p-4 rounded-2xl border text-xs flex items-start gap-3 transition-all ${
-                    isGranted
-                      ? 'bg-emerald-50/50 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800/60 shadow-xs'
-                      : 'bg-slate-50/60 border-slate-200 dark:bg-slate-800/40 dark:border-slate-700 opacity-60'
-                  }`}
+                  className={`p-4 rounded-2xl border text-xs flex items-start gap-3 transition-all ${isGranted
+                    ? 'bg-emerald-50/50 border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-800/60 shadow-xs'
+                    : 'bg-slate-50/60 border-slate-200 dark:bg-slate-800/40 dark:border-slate-700 opacity-60'
+                    }`}
                 >
                   <div className="mt-0.5 shrink-0">
                     {isGranted ? (
@@ -2067,11 +2056,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
                         {page.label}
                       </span>
                       <span
-                        className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
-                          isGranted
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
-                            : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-400'
-                        }`}
+                        className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${isGranted
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
+                          : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-400'
+                          }`}
                       >
                         {isGranted ? 'Granted' : 'Restricted'}
                       </span>
@@ -2155,7 +2143,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                       : null) ||
                     'Not provided'}
                 </span>
-                
+
               </div>
 
               <div className="md:col-span-2 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-1">
@@ -2206,7 +2194,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
         }}
         title={`Reset Password: ${user.name}`}
       >
-        <form onSubmit={handleResetPassword} className="space-y-4 text-xs">
+        <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4 text-xs">
           {/* Target User & Company Identity Card */}
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
             <div className="flex items-center justify-between">
@@ -2274,6 +2262,8 @@ export const UserGovernanceDetailPage: React.FC = () => {
             <div className="relative">
               <input
                 type={showResetPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                name="detail-reset-new-password"
                 required
                 minLength={8}
                 value={newPassword}
@@ -2362,7 +2352,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
         title={editUserRole === 'CLIENT' ? `Edit Client Profile: ${user.name}` : `Edit User Profile: ${user.name}`}
         maxWidth={editUserRole === 'CLIENT' ? 'xl' : '6xl'}
       >
-        <form onSubmit={handleEditSubmit} className="space-y-4 text-xs max-h-[82vh] overflow-y-auto pr-1">
+        <form onSubmit={handleEditSubmit} autoComplete="off" className="space-y-4 text-xs max-h-[82vh] overflow-y-auto pr-1">
           {/* In-Modal Alert Banner */}
           {editModalError && (
             <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2.5 shadow-xs animate-fadeIn">
@@ -2424,11 +2414,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
                         key={r}
                         type="button"
                         onClick={() => handleEditRoleChange(r)}
-                        className={`p-2.5 rounded-xl border text-left transition-all ${
-                          editUserRole === r
-                            ? 'border-[#09539b] bg-blue-50/70 text-[#09539b] dark:bg-blue-950/40 dark:text-blue-300 ring-2 ring-blue-500/30 font-bold'
-                            : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
+                        className={`p-2.5 rounded-xl border text-left transition-all ${editUserRole === r
+                          ? 'border-[#09539b] bg-blue-50/70 text-[#09539b] dark:bg-blue-950/40 dark:text-blue-300 ring-2 ring-blue-500/30 font-bold'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
                       >
                         <div className="flex items-center gap-1.5 font-bold">
                           {r === 'SUPERADMIN' ? (
@@ -2541,11 +2530,27 @@ export const UserGovernanceDetailPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Password Change Field (Optional for all user roles) */}
+              {/* Password Change Field (Explicit opt-in prevents browser autofill) */}
               <div className="p-3 rounded-xl border border-slate-200/90 dark:border-slate-700/90 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 text-xs">
-                    Change Password <span className="text-slate-400 font-normal text-[10px]">(Optional)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={changeEditPassword}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setChangeEditPassword(checked);
+                        if (!checked) {
+                          setEditPassword('');
+                          setShowEditPassword(false);
+                          if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
+                        }
+                      }}
+                      className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500 cursor-pointer"
+                    />
+                    <span>
+                      Change Password <span className="text-slate-400 font-normal text-[10px]">(Optional)</span>
+                    </span>
                   </label>
                   <button
                     type="button"
@@ -2555,52 +2560,63 @@ export const UserGovernanceDetailPage: React.FC = () => {
                       for (let i = 0; i < 6; i++) {
                         pwd += chars.charAt(Math.floor(Math.random() * chars.length));
                       }
+                      setChangeEditPassword(true);
                       setEditPassword(pwd);
                       setShowEditPassword(true);
                       if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
                       if (editModalError) setEditModalError(null);
                     }}
-                    className="text-[10px] font-bold text-[#09539b] dark:text-blue-400 hover:underline"
+                    className="text-[10px] font-bold text-[#09539b] dark:text-blue-400 hover:underline cursor-pointer"
                   >
                     Generate Random
                   </button>
                 </div>
-                <div className="relative">
-                  <Input
-                    type={showEditPassword ? 'text' : 'password'}
-                    placeholder="Leave blank to keep current password"
-                    value={editPassword}
-                    error={editFieldErrors.password}
-                    onChange={(e) => {
-                      setEditPassword(e.target.value);
-                      if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
-                      if (editModalError) setEditModalError(null);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowEditPassword(!showEditPassword)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                    title={showEditPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showEditPassword ? <Eye className="w-4 h-4" />:<EyeOff className="w-4 h-4" />}
-                  </button>
-                </div>
-                <p className="text-[10px] text-slate-400">
-                  Minimum 8 characters. Only fill if you wish to reset or change this user's password.
-                </p>
-                {editPassword && (
-                  <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
-                    <input
-                      type="checkbox"
-                      checked={editSendNotificationEmail}
-                      onChange={(e) => setEditSendNotificationEmail(e.target.checked)}
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500"
-                    />
-                    <span className="text-[10px] text-slate-600 dark:text-slate-300">
-                      Send password update notification email to user
-                    </span>
-                  </label>
+                {changeEditPassword ? (
+                  <>
+                    <div className="relative">
+                      <Input
+                        type={showEditPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        name="detail-edit-new-password"
+                        placeholder="Enter new password (min 8 chars)"
+                        value={editPassword}
+                        error={editFieldErrors.password}
+                        onChange={(e) => {
+                          setEditPassword(e.target.value);
+                          if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
+                          if (editModalError) setEditModalError(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowEditPassword(!showEditPassword)}
+                        className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        title={showEditPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showEditPassword ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-400">
+                      Minimum 8 characters. Uncheck above to keep the existing password unchanged.
+                    </p>
+                    {editPassword && (
+                      <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
+                        <input
+                          type="checkbox"
+                          checked={editSendNotificationEmail}
+                          onChange={(e) => setEditSendNotificationEmail(e.target.checked)}
+                          className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500"
+                        />
+                        <span className="text-[10px] text-slate-600 dark:text-slate-300">
+                          Send password update notification email to user
+                        </span>
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[10px] text-slate-400">
+                    Existing password will remain unchanged. Check &quot;Change Password&quot; only if you want to set a new password.
+                  </p>
                 )}
               </div>
             </div>
@@ -2616,7 +2632,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
                         Page Permissions *
                       </span>
                       <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        {editUserPages.length}/{PAGE_ACCESS_ITEMS.length}
+                        {sanitizeRolePageAccess(editUserRole, editUserPages).length}/
+                        {editUserRole === 'STAFF'
+                          ? PAGE_ACCESS_ITEMS.filter((p) => p.id !== 'governance').length
+                          : PAGE_ACCESS_ITEMS.length}
                       </span>
                     </div>
                     <p className="text-[10px] text-slate-400 mt-0.5">
@@ -2626,14 +2645,21 @@ export const UserGovernanceDetailPage: React.FC = () => {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => setEditUserPages([...(DEFAULT_ROLE_PAGE_ACCESS[editUserRole] || ['dashboard'])])}
+                      onClick={() => setEditUserPages(sanitizeRolePageAccess(editUserRole, [...(DEFAULT_ROLE_PAGE_ACCESS[editUserRole] || ['dashboard'])]))}
                       className="px-2 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded border border-slate-200 dark:border-slate-700 transition-colors shadow-2xs"
                     >
                       Reset
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditUserPages(PAGE_ACCESS_ITEMS.map((p) => p.id))}
+                      onClick={() =>
+                        setEditUserPages(
+                          (editUserRole === 'STAFF'
+                            ? PAGE_ACCESS_ITEMS.filter((p) => p.id !== 'governance')
+                            : PAGE_ACCESS_ITEMS
+                          ).map((p) => p.id)
+                        )
+                      }
                       className="px-2 py-1 text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded border border-blue-200 dark:border-blue-800 transition-colors shadow-2xs"
                     >
                       All
@@ -2650,7 +2676,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
                 {/* 2-Column Permissions Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
-                  {PAGE_ACCESS_ITEMS.map((page) => {
+                  {(editUserRole === 'STAFF'
+                    ? PAGE_ACCESS_ITEMS.filter((p) => p.id !== 'governance')
+                    : PAGE_ACCESS_ITEMS
+                  ).map((page) => {
                     const isSelected = editUserPages.includes(page.id);
                     const config = PAGE_ICON_CONFIG[page.id] || {
                       icon: Layers,
@@ -2664,11 +2693,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
                       <div
                         key={page.id}
                         onClick={() => handleToggleEditPage(page.id)}
-                        className={`p-2.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between gap-2 select-none group hover:shadow-xs ${
-                          isSelected
-                            ? 'border-[#09539b] bg-blue-50/70 dark:bg-blue-950/40 text-slate-900 dark:text-slate-100 ring-1 ring-blue-500/25 shadow-xs'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-500 hover:border-slate-300 dark:hover:border-slate-600'
-                        }`}
+                        className={`p-2.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between gap-2 select-none group hover:shadow-xs ${isSelected
+                          ? 'border-[#09539b] bg-blue-50/70 dark:bg-blue-950/40 text-slate-900 dark:text-slate-100 ring-1 ring-blue-500/25 shadow-xs'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-500 hover:border-slate-300 dark:hover:border-slate-600'
+                          }`}
                       >
                         <div className="flex items-start justify-between gap-1.5">
                           <div className="flex items-center gap-2 min-w-0">
@@ -2821,6 +2849,13 @@ export const UserGovernanceDetailPage: React.FC = () => {
           onRefresh={fetchUserData}
         />
       )}
+
+      <ReceiptPdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        receiptNumber={viewingReceipt?.label}
+      />
     </div>
   );
 };

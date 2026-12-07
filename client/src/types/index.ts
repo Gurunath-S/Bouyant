@@ -31,7 +31,6 @@ export interface ChequeDetails {
   chequeNumber: string;
   bankName: string;
   chequeDate: string;
-  referenceNote?: string;
 }
 
 export interface User {
@@ -70,12 +69,36 @@ export interface Company {
   industry: string;
   category?: string;
   website?: string;
+  remarks?: string;
+  stallSpaceType?: 'BARE' | 'SHELL' | null;
   createdAt: string;
   bookings?: Booking[];
   _count?: {
     bookings: number;
     users?: number;
   };
+}
+
+export interface ExhibitionContractConfig {
+  logos?: {
+    leftUrl?: string;
+    rightUrl?: string;
+    position?: 'right' | 'left';
+    leftFit?: 'contain' | 'cover';
+    rightFit?: 'contain' | 'cover';
+    showBorder?: boolean;
+  };
+  accentColor?: string;
+  website?: string;
+  hallText?: string;
+  bankDetails?: {
+    companyName?: string;
+    bankName?: string;
+    branch?: string;
+    accountNo?: string;
+    ifsc?: string;
+  };
+  officeAddress?: string;
 }
 
 export interface Exhibition {
@@ -102,6 +125,7 @@ export interface Exhibition {
   category?: string;
   bannerUrl?: string;
   images?: string[];
+  contractConfig?: ExhibitionContractConfig | null;
   totalStalls: number;
   bookedStallsCount?: number;
   availableStallsCount?: number;
@@ -163,6 +187,8 @@ export interface Booking {
   status: BookingStatus;
   totalAmount: number | string;
   taxAmount: number | string;
+  discountAmount?: number | string;
+  discountType?: string | null;
   grandTotal: number | string;
   paidAmount?: number | string;
   balanceAmount?: number | string;
@@ -176,6 +202,7 @@ export interface Booking {
   payments?: Payment[];
   invoice?: Invoice;
   invoices?: Invoice[];
+  receipts?: ReceiptSummary[];
   user?: Partial<User>;
   bookedByUserId?: string | null;
   bookedByUser?: Partial<User> | null;
@@ -191,6 +218,17 @@ export interface Booking {
   billingState?: string;
   billingPinCode?: string;
   billingCountry?: string;
+}
+
+export interface ReceiptSummary {
+  id: string;
+  receiptNumber: number;
+  bookingId?: string;
+  paymentId?: string;
+  totalAmount?: number | string;
+  taxAmount?: number | string;
+  grandTotal?: number | string;
+  createdAt?: string;
 }
 
 export interface Payment {
@@ -210,10 +248,15 @@ export interface Payment {
   installmentType?: string;
   chequeNumber?: string;
   bankName?: string;
+  chequeDate?: string;
+  referenceNote?: string;
   failureReason?: string;
   paidAt?: string;
   createdAt: string;
   invoice?: Invoice | { id: string; invoiceNumber?: string; status?: string; grandTotal?: number | string };
+  receipt?: ReceiptSummary | null;
+  razorpayMethod?: string | null;
+  // receipt?: { id: string; receiptNumber: number; createdAt?: string } | null;
   booking?: Booking;
 }
 

@@ -4,8 +4,8 @@ import { Booking } from '../../../types';
 import { paymentService } from '../../../services/payments/paymentService';
 import { useAuthStore } from '../../../stores/authStore';
 import { Button } from '../../../components/ui/Button';
-import { formatCurrency, formatDisplayDate } from '../../../utils/date';
-import { loadRazorpay } from '../../../utils/razorpay';
+import { formatCurrency, formatDisplayDate, getPaymentDueDateBounds } from '../../../utils/date';
+import { loadRazorpay, RAZORPAY_CHECKOUT_DISPLAY_CONFIG } from '../../../utils/razorpay';
 import { AdminPaymentModeSelector } from '../../bookings/components/wizard/AdminPaymentModeSelector';
 import type { PaymentExecutionMethod, ChequeDetails } from '@/types';
 import {
@@ -45,23 +45,23 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
   const [customAmount, setCustomAmount] = useState<string>('');
   const [nextDueDate, setNextDueDate] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentExecutionMethod>('ONLINE_RAZORPAY');
+  const [referenceNote, setReferenceNote] = useState<string>('');
   // 2. Cheque Details Form State
   const [chequeDetails, setChequeDetails] = useState<ChequeDetails>({
     chequeNumber: '',
     bankName: '',
     chequeDate: '',
-    referenceNote: '',
   });
 
 
   const handleClose = useCallback(() => {
     if (isProcessing) return;
     setPaymentMethod('ONLINE_RAZORPAY');
+    setReferenceNote('');
     setChequeDetails({
       chequeNumber: '',
       bankName: '',
       chequeDate: '',
-      referenceNote: '',
     });
     setError(null);
     setSuccessMessage(null);
@@ -74,17 +74,20 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
   const baseBalanceDue = Math.round(totalBalanceDue / 1.18);
   const stallNumbers = booking?.stalls?.map((s) => s.stall?.stallNumber || s.stallId).join(', ') || 'Assigned Booth';
 
+  const dueDateBounds = useMemo(
+    () => getPaymentDueDateBounds(booking?.exhibition),
+    [booking?.exhibition]
+  );
+
   useEffect(() => {
     if (isOpen && booking && baseBalanceDue > 0) {
       setPaymentOption('full');
       setCustomAmount(String(baseBalanceDue));
-      const d = new Date();
-      d.setDate(d.getDate() + 15);
-      setNextDueDate(d.toISOString().slice(0, 10));
+      setNextDueDate(dueDateBounds.recommendedDate);
       setError(null);
       setSuccessMessage(null);
     }
-  }, [isOpen, booking, baseBalanceDue]);
+  }, [isOpen, booking, baseBalanceDue, dueDateBounds.recommendedDate]);
 
   const selectedBaseAmount = useMemo(() => {
     if (paymentOption === 'full') return baseBalanceDue;
@@ -112,11 +115,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
   const isPartialPayment = totalPayableAmount < totalBalanceDue;
   const remainingAfterPayment = Math.max(0, totalBalanceDue - totalPayableAmount);
 
-  const tomorrowStr = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().slice(0, 10);
-  }, []);
+  const minDueDateStr = dueDateBounds.minDate;
 
   // Lock background scrolling and handle Escape key
   useEffect(() => {
@@ -163,6 +162,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
         ? `Partial Payment — Ref: ${booking.bookingReference}`
         : `Balance Payment — Ref: ${booking.bookingReference}`,
       order_id: razorpayOrderId,
+      config: RAZORPAY_CHECKOUT_DISPLAY_CONFIG,
       handler: async function (paymentResponse: any) {
         try {
           setIsProcessing(true);
@@ -242,6 +242,10 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
       setError('Please select a promise due date for the remaining balance.');
       return;
     }
+    if (isPartialPayment && nextDueDate < minDueDateStr) {
+      setError('Remaining balance promise date cannot be in the past.');
+      return;
+    }
         try {
       setIsProcessing(true);
       setError(null);
@@ -273,9 +277,9 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
             chequeNumber: chequeDetails.chequeNumber.trim(),
             bankName: chequeDetails.bankName.trim(),
             chequeDate: chequeDetails.chequeDate,
-            referenceNote: chequeDetails.referenceNote?.trim() || undefined,
                 
           },
+           referenceNote: referenceNote.trim() || undefined,
           nextDueDate: isPartialPayment ? nextDueDate : undefined,
            paymentType: paymentOption === 'full' ? 'FULL' : 'PARTIAL',
         });
@@ -297,6 +301,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
         await paymentService.recordCashPayment({
           bookingId: booking.id,
           amount: totalPayableAmount,
+          referenceNote: referenceNote.trim() || undefined,
           nextDueDate: isPartialPayment ? nextDueDate : undefined,
         });
         setSuccessMessage(
@@ -315,6 +320,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
       // 👇 3. ONLINE RAZORPAY FLOW
       const orderInfo = await paymentService.createBalanceOrder(booking.id, {
         amount: totalPayableAmount,
+        referenceNote: referenceNote.trim() || undefined,
         nextDueDate: isPartialPayment ? nextDueDate : undefined,
       });
 
@@ -448,7 +454,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                   </span>
                 </div>
                 <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium pl-6">
-                  UPI • NetBanking • Credit/Debit Cards • Wallets
+                  UPI • Cards • NetBanking
                 </span>
               </div>
             ) : paymentMethod === 'CASH' ? (
@@ -609,7 +615,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                      Pay balance securely using UPI, Credit/Debit Cards, or Netbanking.
+                      Pay balance securely using UPI, Credit/Debit Cards, or NetBanking.
                     </p>
                   </div>
                 )}
@@ -626,7 +632,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                     </p>
                     <input
                       type="date"
-                      min={tomorrowStr}
+                      min={minDueDateStr}
                       required
                       value={nextDueDate}
                       onChange={(e) => setNextDueDate(e.target.value)}
@@ -637,7 +643,22 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                     </p>
                   </div>
                 )}
-
+               {/* Optional Reference / Remarks Note */}
+              <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-1.5 animate-in fade-in duration-150">
+                <label htmlFor="completePaymentReferenceNote" className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span>Reference / Depositor Note <span className="text-slate-400 font-normal">(Optional)</span></span>
+                  <span className="text-[10px] text-slate-400 font-normal">Max 500 chars</span>
+                </label>
+                <input
+                  id="completePaymentReferenceNote"
+                  type="text"
+                  maxLength={500}
+                  placeholder="e.g. Direct cash collected at office, or UTR / Remarks..."
+                  value={referenceNote}
+                  onChange={(e) => setReferenceNote(e.target.value)}
+                  className="w-full text-xs font-medium bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-slate-100"
+                />
+              </div>
 
               </div>
             </div>

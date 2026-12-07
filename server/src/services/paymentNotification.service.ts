@@ -3,6 +3,7 @@ import { EmailService } from './email.service.js';
 import { InvoicePdfService } from './InvoicePdfService.js';
 import { WhatsappService } from './whatsapp.service.js'; 
 import { Prisma } from '@prisma/client';
+import { ReceiptPdfService } from './ReceiptPdfService.service.js';
 
 export class PaymentNotificationService {
 
@@ -10,6 +11,7 @@ static async sendPaymentEmails(emailData: {
   booking: any;
   payment: any;
   invoice: any | null;
+  receipt: any|  null;
   paymentAmount: Prisma.Decimal;
   finalBalance: Prisma.Decimal;
   newPaidAmount?: Prisma.Decimal;
@@ -21,6 +23,7 @@ static async sendPaymentEmails(emailData: {
     booking,
     payment,
     invoice,
+    receipt,
     paymentAmount,
     finalBalance,
     newPaidAmount,
@@ -64,14 +67,23 @@ static async sendPaymentEmails(emailData: {
         : '',
     } : undefined;
 
+      const isFullyPaid =
+        !isPendingCheque &&
+        !isRejectedCheque &&
+        (finalBalance ? finalBalance.lte(0) : Number(booking.balanceAmount || 0) <= 0);
+
       const invoiceNumber =
-        invoice?.invoiceNumber ||
-        `INV-${booking.bookingReference}`;
+        isFullyPaid && invoice?.invoiceNumber
+          ? invoice.invoiceNumber
+          : isFullyPaid
+          ? `INV-${booking.bookingReference}`
+          : 'Pending Full Payment';
 
-      // 2. Generate invoice PDF
+      // 2. Generate invoice PDF ONLY when full payment is completed
       let pdfBuffer: Buffer | null = null;
+      let receiptBuffer:Buffer|null=null;
 
-      if (invoice) {
+      if (invoice && isFullyPaid) {
         try {
           const pdfData =
             InvoicePdfService.buildInvoicePdfData(invoice, booking);
@@ -81,6 +93,20 @@ static async sendPaymentEmails(emailData: {
         } catch (err: any) {
           console.error(
             'Invoice PDF generation failed:',
+            err?.message || err
+          );
+        }
+      }
+
+      if (receipt && !isFullyPaid) {
+         try {
+          const pdfData =ReceiptPdfService.buildReceiptPdfData(receipt,receipt.booking,receipt.payment);
+
+          receiptBuffer =
+            await ReceiptPdfService.generateReceiptPdf(pdfData);
+        } catch (err: any) {
+          console.error(
+            'Receipt PDF generation failed:',
             err?.message || err
           );
         }
@@ -159,11 +185,14 @@ static async sendPaymentEmails(emailData: {
             paymentReference: payment.paymentReference,
             userName: displayUsername,
             pdfBuffer,
+            receiptNumber: receipt?.receiptNumber ?? undefined,
+            receiptBuffer,
             paymentMode: payment.paymentMode,
              isPendingCheque,
              chequeDetails,
              isRejectedCheque,
-             rejectionReason
+             rejectionReason,
+             nextPaymentDate: payment.nextPaymentDate||null
           });
         } catch (err: any) {
           console.error(
@@ -262,11 +291,14 @@ static async sendPaymentEmails(emailData: {
             paymentDate,
             paymentReference: payment.paymentReference,
             pdfBuffer,
+            receiptNumber: receipt?.receiptNumber ?? undefined,
+            receiptBuffer,
             paymentMode: payment.paymentMode,
             isPendingCheque,
             chequeDetails,
             isRejectedCheque,
-            rejectionReason
+            rejectionReason,
+            nextPaymentDate: payment.nextPaymentDate||null
           });
         }
         // 7. Send WhatsApp Booking Confirmation
@@ -285,9 +317,10 @@ static async sendPaymentEmails(emailData: {
       );
     }
 
-      // Only for confirmed successful payments with an invoice (Cash, Online, or Verified Cheque!)
+      // Only send invoice notification on WhatsApp when full payment is completed
       const isPendingCheque = payment.paymentMode === 'CHEQUE' && payment.status === 'PENDING';
-      const canSendWhatsapp = !isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS' && invoice !== null;
+      const isFullBalanceSettled = finalBalance ? finalBalance.lte(0) : Number(booking.balanceAmount || 0) <= 0;
+      const canSendWhatsapp =!isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS' && (isFullBalanceSettled ? invoice !== null : Boolean(receipt?.id));
 
       if (canSendWhatsapp) {
         try {
@@ -298,6 +331,7 @@ static async sendPaymentEmails(emailData: {
             booking,
             payment,
             invoice,
+            receipt,
             paymentAmount: paymentAmount.toNumber(),
             balanceAmount: balanceNum,
             nextPaymentDate: payment.nextPaymentDate || booking.nextPaymentDate,

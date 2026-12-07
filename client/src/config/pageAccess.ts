@@ -82,10 +82,25 @@ export const DEFAULT_ROLE_PAGE_ACCESS: Record<string, string[]> = {
     'companies',
     'bookings',
     'payments',
-    'reports',
   ],
   CLIENT: ['dashboard'],
 };
+
+/**
+ * Strips privileged governance access when role is STAFF.
+ */
+export function sanitizeRolePageAccess(role: string | undefined, pages: string[]): string[] {
+  return role === 'STAFF' ? pages.filter((p) => p !== 'governance') : pages;
+}
+
+/**
+ * Returns the selectable PageAccessItem cards permitted for a given role.
+ */
+export function getAllowedPageAccessItems(role?: string): PageAccessItem[] {
+  return role === 'STAFF'
+    ? PAGE_ACCESS_ITEMS.filter((p) => p.id !== 'governance')
+    : PAGE_ACCESS_ITEMS;
+}
 
 /**
  * Resolves the effective page access list for a user.
@@ -96,11 +111,12 @@ export function getUserEffectivePageAccess(
   user?: { role?: string; pageAccess?: string[] | null } | null
 ): string[] {
   if (!user) return [];
-  if (Array.isArray(user.pageAccess) && user.pageAccess.length > 0) {
-    return user.pageAccess;
-  }
   const role = user.role || 'CLIENT';
-  return DEFAULT_ROLE_PAGE_ACCESS[role] || ['dashboard'];
+  const rawPages =
+    Array.isArray(user.pageAccess) && user.pageAccess.length > 0
+      ? user.pageAccess
+      : DEFAULT_ROLE_PAGE_ACCESS[role] || ['dashboard'];
+  return sanitizeRolePageAccess(role, rawPages);
 }
 
 /**

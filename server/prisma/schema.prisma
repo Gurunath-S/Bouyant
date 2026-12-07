@@ -137,6 +137,7 @@ model Company {
   industry       String      
   website        String?     
   remarks        String?     @default("Not Provided")
+  stallSpaceType String?
   spcode         String?     
   regNo          String?     @unique
   isDeleted      Boolean     @default(false)
@@ -172,6 +173,7 @@ model Exhibition {
   status          ExhibitionStatus @default(DRAFT)
   bannerUrl       String?
   images          String[]         @default([])
+  contractConfig  Json?
   totalStalls     Int              @default(0)
   edition         String?          @default("10")
   eventCode       String?          @default("GG")
@@ -300,6 +302,7 @@ model Booking {
   payments         Payment[]
   invoices         Invoice[]
   paymentReminders PaymentReminder[]
+  receipts         Receipt[]
 
   @@index([bookingReference])
   @@index([companyId])
@@ -339,6 +342,7 @@ model Payment {
   razorpayOrderId   String?       @unique
   razorpayPaymentId String?       @unique
   razorpaySignature String?
+  razorpayMethod    String?
   installmentType   String?
   paymentMethod     String?
   paymentMode       PaymentMode?
@@ -357,6 +361,7 @@ model Payment {
   booking          Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   invoice          Invoice?
   paymentReminders PaymentReminder[]
+  receipt          Receipt?
 
   @@index([paymentReference])
   @@index([bookingId])
@@ -368,7 +373,8 @@ model Payment {
 
 model Invoice {
   id            String        @id @default(uuid())
-  invoiceNumber String        @unique
+  invoiceNumber String
+  financialYear String?
   bookingId     String
   paymentId     String?       @unique
   companyId     String
@@ -387,10 +393,31 @@ model Invoice {
   payment       Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   company       Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
+  @@unique([financialYear, invoiceNumber])
   @@index([invoiceNumber])
   @@index([bookingId])
   @@index([companyId])
   @@index([isDeleted])
+}
+
+model InvoiceSequence {
+  financialYear String   @id
+  lastNumber    Int      @default(0)
+  updatedAt     DateTime @updatedAt
+}
+
+model Receipt {
+  id            String   @id @default(uuid())
+  receiptNumber Int      @unique @default(autoincrement())
+  bookingId     String
+  paymentId     String?  @unique
+  totalAmount   Decimal  @db.Decimal(12, 2)
+  taxAmount     Decimal  @db.Decimal(12, 2)
+  grandTotal    Decimal  @db.Decimal(12, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  booking       Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  payment       Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
 }
 
 model PaymentReminder {

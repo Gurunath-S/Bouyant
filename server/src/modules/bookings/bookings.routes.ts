@@ -20,7 +20,10 @@ router.post('/', optionalAuth, validateRequest(CreateBookingSchema), asyncHandle
 
 router.use(authenticateToken);
 
+router.post('/contract-form/preview-pdf', requirePermission(Permissions.BOOKING_MANAGE), asyncHandler(BookingsController.previewContractPdf));
 router.get('/my-bookings', asyncHandler(BookingsController.myBookings));
+router.get('/:id/contract-form/pdf', requirePermission(Permissions.BOOKING_MANAGE), asyncHandler(BookingsController.downloadContractPdf));
+router.post('/:id/contract-form/send', requirePermission(Permissions.BOOKING_MANAGE), asyncHandler(BookingsController.sendContractToClient));
 router.get('/:id', asyncHandler(BookingsController.getById));
 router.get('/', requirePermission(Permissions.BOOKING_MANAGE), asyncHandler(BookingsController.listAll));
 router.delete('/:id', requirePermission(Permissions.BOOKING_DELETE), asyncHandler(BookingsController.delete));

@@ -1130,7 +1130,7 @@ export const AdminCompanyDetailPage: React.FC = () => {
                                                 className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-600 dark:text-purple-400 hover:underline mt-0.5"
                                               >
                                                 <Download className="w-2.5 h-2.5" />
-                                                <span>Download PDF</span>
+                                                <span>Invoice</span>
                                               </button>
                                             </div>
                                           </div>
@@ -1334,7 +1334,7 @@ export const AdminCompanyDetailPage: React.FC = () => {
                           className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-600 dark:text-purple-400 hover:underline"
                         >
                           <Download className="w-2.5 h-2.5" />
-                          <span>Download PDF</span>
+                          <span>Invoice</span>
                         </button>
                       </div>
                     </div>

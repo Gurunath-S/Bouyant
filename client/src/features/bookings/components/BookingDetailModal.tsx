@@ -7,6 +7,10 @@ import { Button } from '../../../components/ui/Button';
 import { Link } from 'react-router-dom';
 import { formatDisplayDate, formatDisplayDateTime } from '../../../utils/date';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
+import { ContractFormModal } from './ContractFormModal';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
+import { buildContractDataFromBooking } from './contractUtils';
+import { useAuthStore } from '../../../stores/authStore';
 import {
   Building2,
   Calendar,
@@ -20,9 +24,14 @@ import {
   Clock,
   ShieldCheck,
   Download,
+  Eye,
   Receipt,
 } from 'lucide-react';
 import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import {
+  downloadReceiptPdf,
+  getPaymentReceiptTarget,
+} from '../../../utils/downloadReceiptPdf';
 import { getStallAreaSqMt, formatStallArea } from '../../../utils/stallArea';
 
 interface BookingDetailModalProps {
@@ -38,7 +47,11 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
   onClose,
   onRefresh,
 }) => {
+  const { user } = useAuthStore();
+  const isAdminOrStaff = Boolean(user && ['SUPERADMIN', 'ADMIN', 'STAFF'].includes(user.role));
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showContractModal, setShowContractModal] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
   const [activeBooking, setActiveBooking] = useState<Booking | null>(booking);
 
   useEffect(() => {
@@ -84,6 +97,12 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
         : 0)
   );
   const balanceDue = Number(currentBooking.balanceAmount ?? Math.max(0, grandTotal - paidAmount));
+  const isFullyPaid =
+    currentBooking.status !== 'CANCELLED' &&
+    currentBooking.status !== 'EXPIRED' &&
+    paidAmount > 0 &&
+    balanceDue <= 0 &&
+    (currentBooking.paymentStatus === 'PAID' || (currentBooking.paymentStatus as string) === 'PAID_FULL');
   const isEligibleForPayment =
     currentBooking.status !== 'CANCELLED' &&
     currentBooking.status !== 'EXPIRED' &&
@@ -359,23 +378,41 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                               </span>
                               <span className="text-[10px] text-slate-400 ml-1">INR</span>
                             </div>
-                            {isSuccess && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  downloadInvoicePdf(
-                                    p.invoice?.id || p.id,
-                                    `Invoice-${p.invoice?.invoiceNumber || p.paymentReference || p.id}.pdf`
-                                  );
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors shadow-xs"
-                                title="Download official tax invoice / bill for this specific payment"
-                              >
-                                <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                                <span>Bill PDF</span>
-                              </button>
-                            )}
+                            {isSuccess && (() => {
+                              const receiptTarget = getPaymentReceiptTarget(p);
+                              if (!receiptTarget) return null;
+                              return (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setViewingReceipt(receiptTarget);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded transition-colors shadow-xs"
+                                    title="View payment receipt"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                                    <span>View Receipt</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      downloadReceiptPdf(
+                                        p,
+                                        `Receipt-${receiptTarget.label || p.paymentReference || p.id}.pdf`
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors shadow-xs"
+                                    title="Download payment receipt"
+                                  >
+                                    <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                                    <span>Receipt</span>
+                                  </button>
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -447,10 +484,20 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                 Pay Remaining Amount (₹{balanceDue.toLocaleString()})
               </Button>
             )}
-            {Number(currentBooking.paidAmount || 0) > 0 &&
+            {isAdminOrStaff &&
             currentBooking.status !== 'CANCELLED' &&
-            currentBooking.status !== 'EXPIRED' &&
-            currentBooking.paymentStatus !== 'UNPAID' && (currentBooking.invoice || currentBooking.id) && (
+            currentBooking.status !== 'EXPIRED' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowContractModal(true)}
+                leftIcon={<FileText className="w-3.5 h-3.5 text-amber-600" />}
+                className="border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 font-bold"
+              >
+                Contract Form
+              </Button>
+            )}
+            {isFullyPaid && (currentBooking.invoice || currentBooking.id) && (
               <>
                 {currentBooking.invoice?.id && (
                   <Link to={`/invoices/${currentBooking.invoice.id}`} target="_blank">
@@ -474,11 +521,11 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                   }}
                   title={
                     successfulPayments.length > 1
-                      ? 'Download latest bill PDF (or download individual bills above in Payment Records)'
-                      : 'Download Official PDF'
+                      ? 'Download latest invoice (or download individual receipts above in Payment Records)'
+                      : 'Download Invoice'
                   }
                 >
-                  {successfulPayments.length > 1 ? 'Download Latest Bill' : 'Download Official PDF'}
+                  {successfulPayments.length > 1 ? 'Download Latest Invoice' : 'Download Invoice'}
                 </Button>
               </>
             )}
@@ -502,6 +549,24 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
           isAdminMode={true}
         />
       )}
+
+      {showContractModal && isAdminOrStaff && (
+        <ContractFormModal
+          isOpen={showContractModal}
+          onClose={() => setShowContractModal(false)}
+          data={buildContractDataFromBooking(currentBooking)}
+          bookingId={currentBooking.id}
+          bookingReference={currentBooking.bookingReference}
+          defaultRecipientEmail={currentBooking.contactEmail || currentBooking.company?.email || ''}
+        />
+      )}
+
+      <ReceiptPdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        receiptNumber={viewingReceipt?.label}
+      />
     </Modal>
   );
 };

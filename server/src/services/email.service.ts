@@ -130,6 +130,8 @@ export interface BookingConfirmationEmailPayload {
   userName?: string | null;
   temporaryPassword?: string | null;
   pdfBuffer?: Buffer | null;
+  receiptBuffer?: Buffer | null;
+  receiptNumber?: string | number | null;
   paymentMode?: string;
   isPendingCheque?: boolean;
   chequeDetails?: {
@@ -139,6 +141,7 @@ export interface BookingConfirmationEmailPayload {
   };
   isRejectedCheque?:boolean
   rejectionReason?:string
+  nextPaymentDate?: Date | string | null;
 }
 
 export interface PaymentAdminEmailPayload {
@@ -165,6 +168,8 @@ export interface PaymentAdminEmailPayload {
   paymentReference: string;
   notificationEmails: string[];
   pdfBuffer?: Buffer | null;
+  receiptBuffer?: Buffer | null;
+  receiptNumber?: string | number | null;
   paymentMode?: string;
   isPendingCheque?: boolean;
   chequeDetails?: {
@@ -174,6 +179,7 @@ export interface PaymentAdminEmailPayload {
   },
   isRejectedCheque?:boolean,
   rejectionReason?:string,
+  nextPaymentDate?: Date | string | null;
 }
 
 export interface InvoiceEmailPayload {
@@ -435,11 +441,19 @@ export class EmailService {
                     <td align="right" style="color:#059669; font-weight:700; font-size:13px; vertical-align:top;">₹${this.formatINR(payload.totalPaidAmount)}</td>
                   </tr>
                   ` : ''}
-                  ${isPartialPayment ? `
+                                   ${isPartialPayment ? `
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Remaining Balance</td>
                     <td align="right" style="color:#dc2626; font-weight:800; font-size:14px; vertical-align:top;">₹${this.formatINR(payload.remainingBalance)}</td>
                   </tr>
+                  ${payload.nextPaymentDate ? `
+                  <tr>
+                    <td style="color:#64748b; font-weight:500; vertical-align:top;">Next Payment Due Date</td>
+                    <td align="right" style="color:#d97706; font-weight:800; font-size:13px; vertical-align:top;">
+                      ${formatDateDMY(payload.nextPaymentDate)}
+                    </td>
+                  </tr>
+                  ` : ''}
                   ` : `
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Remaining Balance</td>
@@ -453,6 +467,8 @@ export class EmailService {
                         ? '<span style="color:#dc2626; font-weight:600;">Not Generated (Payment Rejected)</span>' 
                         : isPendingCheque 
                         ? 'Pending Verification' 
+                        : isPartialPayment
+                        ? '<span style="color:#d97706; font-weight:600;">Issued Upon Full Payment</span>'
                         : payload.invoiceNumber}
                     </td>
                   </tr>
@@ -503,7 +519,11 @@ export class EmailService {
               </div>
 
               <p style="padding:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:13px; color:#64748b; margin:0; text-align:center;">
-                ${payload.pdfBuffer ? '📄 Your official Tax Invoice PDF is attached to this email.' : ' You can download your official Tax Invoice PDF directly from your user dashboard.'}
+                ${payload.pdfBuffer
+                  ? '📄 Your official Tax Invoice PDF is attached to this email.'
+                  : isPartialPayment || isPendingCheque || isRejectedCheque
+                  ? 'ℹ️ Your official Tax Invoice PDF will be generated and emailed once full payment is completed.'
+                  : 'You can download your official Tax Invoice PDF directly from your user dashboard.'}
               </p>
             </div>
 
@@ -517,29 +537,41 @@ export class EmailService {
 
     console.log(`✉️ [EMAIL SERVICE] Sending confirmation email to: ${payload.toEmail}`);
 
-    const user = getSmtpUser();
-    if (user) {
-      const attachments = payload.pdfBuffer
-        ? [
-            {
+       const user = getSmtpUser();
+
+        if (user) {
+          const attachments = [];
+
+          // Invoice PDF
+          if (payload.pdfBuffer) {
+            attachments.push({
               filename: `${payload.invoiceNumber}.pdf`,
               content: payload.pdfBuffer,
               contentType: 'application/pdf',
-            },
-          ]
-        : [];
+            });
+          }
 
-      await getEmailTransporter().sendMail({
-        from: `"Buoyant Media" <${user}>`,
-        to: payload.toEmail,
-        subject: emailSubject,
-        html,
-        attachments,
-      });
-    } else {
-      console.warn('⚠️ [EMAIL SERVICE] SMTP_USER is not configured in .env. Email was not sent.');
-    }
+          // Receipt PDF
+          if (payload.receiptBuffer) {
+            attachments.push({
+              filename: `${payload.receiptNumber ?? 'Receipt'}.pdf`,
+              content: payload.receiptBuffer,
+              contentType: 'application/pdf',
+            });
+          }
 
+          await getEmailTransporter().sendMail({
+            from: `"Buoyant Media" <${user}>`,
+            to: payload.toEmail,
+            subject: emailSubject,
+            html,
+            attachments,
+          });
+        } else {
+          console.warn(
+            '⚠️ [EMAIL SERVICE] SMTP_USER is not configured in .env. Email was not sent.'
+          );
+        }
     return true;
   }
 
@@ -645,7 +677,7 @@ export class EmailService {
                   </tr>
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Invoice Number</td>
-                    <td align="right" style="color:#0f172a; font-weight:700; font-family:monospace; vertical-align:top;">${payload.invoiceNumber}</td>
+                    <td align="right" style="color:#0f172a; font-weight:700; font-family:monospace; vertical-align:top;">${isPartialPayment ? '<span style="color:#d97706;">Issued Upon Full Payment</span>' : payload.invoiceNumber}</td>
                   </tr>
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Allocated Stall(s)</td>
@@ -691,7 +723,15 @@ export class EmailService {
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Remaining Balance</td>
                     <td align="right" style="color:#dc2626; font-weight:800; font-size:14px; vertical-align:top;">₹${this.formatINR(payload.remainingBalance)}</td>
-                  </tr>` : `
+                  </tr>
+                  ${payload.nextPaymentDate ? `
+                  <tr>
+                    <td style="color:#64748b; font-weight:500; vertical-align:top;">Next Payment Due Date</td>
+                    <td align="right" style="color:#d97706; font-weight:800; font-size:13px; vertical-align:top;">
+                      ${formatDateDMY(payload.nextPaymentDate)}
+                    </td>
+                  </tr>
+                  ` : ''}` : `
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Account Status</td>
                     <td align="right" style="color:#059669; font-weight:800; font-size:12px; text-transform:uppercase; vertical-align:top;">PAID IN FULL</td>
@@ -706,15 +746,25 @@ export class EmailService {
 
     const user = getSmtpUser();
     if (user) {
-      const attachments = payload.pdfBuffer
-        ? [
-            {
-              filename: `${payload.invoiceNumber}.pdf`,
-              content: payload.pdfBuffer,
-              contentType: 'application/pdf',
-            },
-          ]
-        : [];
+      const attachments = [];
+
+      // Invoice PDF
+      if (payload.pdfBuffer) {
+        attachments.push({
+          filename: `${payload.invoiceNumber}.pdf`,
+          content: payload.pdfBuffer,
+          contentType: 'application/pdf',
+        });
+      }
+
+      // Receipt PDF
+      if (payload.receiptBuffer) {
+        attachments.push({
+          filename: `${payload.receiptNumber ?? 'Receipt'}.pdf`,
+          content: payload.receiptBuffer,
+          contentType: 'application/pdf',
+        });
+      }
 
     const adminSubject = isRejectedCheque
       ? `Alert: Cheque Payment Rejected - ${payload.companyName} (${payload.bookingReference}) - ${payload.exhibitionTitle}`
@@ -1307,4 +1357,87 @@ export class EmailService {
 
   return true;
 }
+
+  static async sendContractFormEmail(payload: {
+    toEmail: string;
+    toName: string;
+    companyName: string;
+    bookingReference: string;
+    exhibitionTitle: string;
+    stalls: string[];
+    grandTotal: number;
+    paidAmount: number;
+    balanceAmount: number;
+    pdfBuffer: Buffer;
+    customMessage?: string;
+  }): Promise<boolean> {
+    const safeToName = escapeHtml(payload.toName || 'Exhibitor');
+    const safeCompanyName = escapeHtml(payload.companyName || 'Exhibitor Company');
+    const safeBookingRef = escapeHtml(payload.bookingReference);
+    const safeExhibitionTitle = escapeHtml(payload.exhibitionTitle);
+    const stallsText = escapeHtml(payload.stalls.join(', ') || 'Assigned Stall');
+    const isFullyPaid = Number(payload.balanceAmount || 0) <= 0;
+    const safeNote = payload.customMessage?.trim() ? escapeHtml(payload.customMessage.trim()) : '';
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head><meta name="viewport" content="width=device-width, initial-scale=1.0"/></head>
+        <body style="margin:0; padding:0; background:#f4f6f9; font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color:#334155;">
+          <div style="max-width:580px; margin:20px auto; background:#ffffff; border-radius:16px; overflow:hidden; border:1px solid #e2e8f0;">
+            <div style="background:#012970; padding:26px 30px; color:#ffffff;">
+              <span style="background:rgba(255,255,255,0.16); padding:4px 10px; border-radius:6px; font-size:11px; font-weight:700; text-transform:uppercase;">STALL REGISTRATION CONTRACT FORM</span>
+              <h1 style="margin:10px 0 0; font-size:21px; font-weight:800;">${safeExhibitionTitle}</h1>
+              <p style="margin:4px 0 0; color:#bfdbfe; font-size:13px;">Booking Ref: ${safeBookingRef}</p>
+            </div>
+            <div style="padding:26px 30px;">
+              <p style="font-size:15px; color:#1e293b; margin:0 0 14px;">Dear <strong>${safeToName}</strong>,</p>
+              <p style="font-size:14px; line-height:1.6; color:#475569; margin:0 0 18px;">
+                Please find attached the official <strong>Stall Registration Contract Form</strong> for <strong>${safeCompanyName}</strong> for your participation in <strong>${safeExhibitionTitle}</strong>.
+              </p>
+              ${safeNote ? `<div style="background:#eff6ff; border-left:4px solid #2563eb; padding:12px 14px; border-radius:6px; font-size:13px; color:#1e3a8a; margin-bottom:18px;">${safeNote}</div>` : ''}
+              <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:16px; margin-bottom:20px;">
+                <table width="100%" cellpadding="5" cellspacing="0" style="font-size:13px; border-collapse:collapse;">
+                  <tr><td style="color:#64748b;">Company</td><td align="right" style="font-weight:700; color:#0f172a;">${safeCompanyName}</td></tr>
+                  <tr><td style="color:#64748b;">Booking Ref</td><td align="right" style="font-weight:700; font-family:monospace; color:#4f46e5;">${safeBookingRef}</td></tr>
+                  <tr><td style="color:#64748b;">Stall(s)</td><td align="right" style="font-weight:700; color:#0f172a;">${stallsText}</td></tr>
+                  <tr><td style="color:#64748b;">Grand Total</td><td align="right" style="font-weight:700; color:#0f172a;">₹${this.formatINR(payload.grandTotal)}</td></tr>
+                  <tr><td style="color:#64748b;">Paid Amount</td><td align="right" style="font-weight:700; color:#059669;">₹${this.formatINR(payload.paidAmount)}</td></tr>
+                  <tr><td style="color:#64748b;">Pending Balance</td><td align="right" style="font-weight:800; color:${isFullyPaid ? '#059669' : '#d97706'};">${isFullyPaid ? '₹0.00 (Settled)' : `₹${this.formatINR(payload.balanceAmount)}`}</td></tr>
+                </table>
+              </div>
+              <p style="font-size:13px; color:#64748b; line-height:1.5; margin:0;">
+                Kindly review the contract terms attached overleaf. For any queries, reach out to our team at <a href="mailto:info@buoyantevents.com" style="color:#2563eb;">info@buoyantevents.com</a> or call <strong>0422-4332337 / 95002 88222</strong>.
+              </p>
+            </div>
+            <div style="background:#f8fafc; padding:16px 30px; text-align:center; color:#94a3b8; font-size:12px; border-top:1px solid #f1f5f9;">
+              Buoyant Media • Stall Registration Agreement Document
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
+
+    const smtpUser = getSmtpUser();
+    if (!smtpUser) {
+      throw new Error('SMTP_USER is not configured in server environment. Email could not be sent.');
+    }
+
+    await getEmailTransporter().sendMail({
+      from: `"Buoyant Media" <${smtpUser}>`,
+      to: payload.toEmail,
+      subject: `Stall Registration Contract Form — ${payload.bookingReference} (${payload.exhibitionTitle})`,
+      html,
+      attachments: [
+        {
+          filename: `Contract-${payload.bookingReference}.pdf`,
+          content: payload.pdfBuffer,
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    console.log(`📄 [EMAIL SERVICE] Contract Form PDF sent to ${payload.toEmail} for booking ${payload.bookingReference}`);
+    return true;
+  }
 }

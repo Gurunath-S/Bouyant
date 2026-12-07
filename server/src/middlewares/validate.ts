@@ -3,7 +3,7 @@ import { ZodSchema, ZodError } from 'zod';
 import { ApiError } from '../utils/apiError.js';
 
 export const validateRequest = (schema: ZodSchema) => {
-  return async (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, _res: Response, next: NextFunction) => {
     try {
       req.body = await schema.parseAsync(req.body);
       next();

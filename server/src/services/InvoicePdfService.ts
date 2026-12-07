@@ -3,7 +3,8 @@
 import pdfmake from 'pdfmake';
 import { ApiError } from '../utils/apiError.js';
 import { getStallAreaSqMt } from '../utils/stallArea.js';
- 
+import {numberToIndianWords} from "../utils/numberToWords.js"
+
 // Restrict external URL fetches for security
 pdfmake.setUrlAccessPolicy(() => false);
 // Allow standard font definitions
@@ -80,60 +81,6 @@ export interface InvoicePdfData {
   };
 
   note?: string;
-}
- 
-export function numberToIndianWords(amount: number): string {
-  if (isNaN(amount) || amount <= 0) return 'INR Rupees Zero Only';
- 
-  const singleDigits = [
-    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
-    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
-    'Seventeen', 'Eighteen', 'Nineteen',
-  ];
- 
-  const tens = [
-    '', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety',
-  ];
- 
-  const inWords = (n: number): string => {
-    let str = '';
-    if (n > 19) {
-      str += tens[Math.floor(n / 10)] + ' ';
-      n %= 10;
-    }
-    if (n > 0) {
-      str += singleDigits[n] + ' ';
-    }
-    return str;
-  };
- 
-  const convert = (n: number): string => {
-    let str = '';
-    if (Math.floor(n / 10000000) > 0) {
-      str += convert(Math.floor(n / 10000000)) + 'Crore ';
-      n %= 10000000;
-    }
-    if (Math.floor(n / 100000) > 0) {
-      str += convert(Math.floor(n / 100000)) + 'Lakh ';
-      n %= 100000;
-    }
-    if (Math.floor(n / 1000) > 0) {
-      str += convert(Math.floor(n / 1000)) + 'Thousand ';
-      n %= 1000;
-    }
-    if (Math.floor(n / 100) > 0) {
-      str += convert(Math.floor(n / 100)) + 'Hundred ';
-      n %= 100;
-    }
-    if (n > 0) {
-      str += inWords(n);
-    }
-    return str;
-  };
- 
-  const integerPart = Math.floor(amount);
-  const words = convert(integerPart).trim();
-  return `INR Rupees ${words} Only`;
 }
  
 // ---------------------------------------------------------------------------
@@ -259,20 +206,7 @@ const formatDate = (date?: Date): string => {
   const year = date.getFullYear();
   return `${day}/${month}/${year}`;
 };
- 
-const _formatOrdinalDate = (date?: Date): string => {
-  if (!date) return '';
-  const day = date.getDate();
-  const monthNames = [
-    'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
-    'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
-  ];
-  const month = monthNames[date.getMonth()];
-  const year = date.getFullYear();
-  const suffix = (day >= 11 && day <= 13) ? 'th' : ['th', 'st', 'nd', 'rd', 'th', 'th', 'th', 'th', 'th', 'th'][day % 10];
-  return `${day}${suffix} ${month}, ${year}`;
-};
- 
+
 const formatExhibitionDateRange = (ex: { startDate?: Date; endDate?: Date }): string => {
   if (!ex.startDate || !ex.endDate) return '20th, 21st & 22nd NOVEMBER, 2026';
   const formatShortDate = (d: Date) => {
@@ -597,17 +531,6 @@ export class InvoicePdfService {
                                 { text: `DATE: ${formatExhibitionDateRange(data.exhibition)},`, bold: true },
                                 { text: `VENUE: ${data.exhibition.venue.toUpperCase()}`, bold: true },
                                 { text: `${(data.exhibition.city || 'COIMBATORE').toUpperCase()}, TN, INDIA.`, bold: true },
-                                ...(data.paymentInfo?.paymentReference
-                                  ? [
-                                      {
-                                        text: `PAYMENT: ${data.paymentInfo.installmentLabel || 'Installment'} | Ref: ${data.paymentInfo.paymentReference}${data.paymentInfo.paymentMode ? ` (${data.paymentInfo.paymentMode})` : ''}${data.paymentInfo.chequeNumber ? ` | Cheque: ${data.paymentInfo.chequeNumber}` : ''}`,
-                                        fontSize: 7.5,
-                                        bold: true,
-                                        color: '#1e293b',
-                                        margin: [0, 4, 0, 0] as [number, number, number, number],
-                                      },
-                                    ]
-                                  : []),
                               ],
                               margin: [0, 0, 0, 35],
                               border: [false, false, true, false],

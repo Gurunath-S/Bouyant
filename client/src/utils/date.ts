@@ -234,3 +234,95 @@ export function formatCurrency(amount: number | string | null | undefined): stri
   const val = Number(amount || 0);
   return `₹${val.toLocaleString('en-IN')}`;
 }
+
+/**
+ * Format a Date into local YYYY-MM-DD for HTML <input type="date"> min/max/value attributes
+ * without shifting days across timezones.
+ */
+export function toLocalDateString(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function parseLocalSafeDate(val: string | Date | null | undefined): Date | null {
+  if (!val) return null;
+  if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim())) {
+    const parsed = new Date(`${val.trim()}T00:00:00`);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(val);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export interface PaymentDueDateBounds {
+  minDate: string;
+  maxDate?: string;
+  deadlineDate: Date | null;
+  deadlineLabel: string;
+  recommendedDate: string;
+}
+
+/**
+ * Compute valid payment due-date bounds (`minDate` .. `maxDate`) across all exhibition timelines
+ * so `maxDate` is never earlier than `minDate` (which would disable every date in the browser picker).
+ */
+export function getPaymentDueDateBounds(
+  exhibition?: {
+    startDate?: string | Date | null;
+    endDate?: string | Date | null;
+    bookingEndDate?: string | Date | null;
+  } | null,
+  referenceNow: Date = new Date()
+): PaymentDueDateBounds {
+  const minDate = toLocalDateString(referenceNow);
+
+  const startDt = parseLocalSafeDate(exhibition?.startDate);
+  const endDt = parseLocalSafeDate(exhibition?.endDate);
+  const bookingEndDt = parseLocalSafeDate(exhibition?.bookingEndDate);
+  const preEventDt = startDt ? new Date(startDt.getTime() - 15 * 24 * 60 * 60 * 1000) : null;
+
+  const bookingEndStr = bookingEndDt ? toLocalDateString(bookingEndDt) : null;
+  const preEventStr = preEventDt ? toLocalDateString(preEventDt) : null;
+  const startStr = startDt ? toLocalDateString(startDt) : null;
+  const endStr = endDt ? toLocalDateString(endDt) : null;
+
+  let maxDate: string | undefined;
+  let deadlineDate: Date | null = null;
+  let deadlineLabel = 'Select balance payment due date (from today onwards)';
+
+  if (bookingEndDt && bookingEndStr && bookingEndStr >= minDate) {
+    maxDate = bookingEndStr;
+    deadlineDate = bookingEndDt;
+    const isFifteenDayCutoff = preEventStr && bookingEndStr === preEventStr;
+    deadlineLabel = isFifteenDayCutoff
+      ? `Due 15 days before event (${formatDisplayDate(bookingEndDt)})`
+      : `Due on or before ${formatDisplayDate(bookingEndDt)}`;
+  } else if (preEventDt && preEventStr && preEventStr >= minDate) {
+    maxDate = preEventStr;
+    deadlineDate = preEventDt;
+    deadlineLabel = `Due 15 days before event (${formatDisplayDate(preEventDt)})`;
+  } else if (startDt && startStr && startStr >= minDate) {
+    maxDate = startStr;
+    deadlineDate = startDt;
+    deadlineLabel = `Due on or before event start (${formatDisplayDate(startDt)})`;
+  } else if (endDt && endStr && endStr >= minDate) {
+    maxDate = endStr;
+    deadlineDate = endDt;
+    deadlineLabel = `Due on or before event end (${formatDisplayDate(endDt)})`;
+  }
+
+  const defaultAhead = new Date(referenceNow);
+  defaultAhead.setDate(defaultAhead.getDate() + 15);
+  const defaultAheadStr = toLocalDateString(defaultAhead);
+  const recommendedDate = maxDate && defaultAheadStr > maxDate ? maxDate : defaultAheadStr;
+
+  return {
+    minDate,
+    maxDate,
+    deadlineDate,
+    deadlineLabel,
+    recommendedDate,
+  };
+}

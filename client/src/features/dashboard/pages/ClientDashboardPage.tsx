@@ -24,9 +24,14 @@ import { Button } from '../../../components/ui/Button';
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { formatDisplayDate, formatCurrency } from '../../../utils/date';
 import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
+import {
+  downloadReceiptPdf,
+  getLatestBookingReceiptTarget,
+} from '../../../utils/downloadReceiptPdf';
 
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 
 export const ClientDashboardPage: React.FC = () => {
   const { user } = useAuthStore();
@@ -52,6 +57,7 @@ export const ClientDashboardPage: React.FC = () => {
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedDetailBooking, setSelectedDetailBooking] = useState<Booking | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
 
   async function loadDashboardData() {
     try {
@@ -153,7 +159,7 @@ export const ClientDashboardPage: React.FC = () => {
               </Link>
               <Link to="/invoices">
                 <Button variant="secondary" leftIcon={<FileText className="w-4 h-4" />}>
-                  Invoices
+                  Invoices &amp; Receipts
                 </Button>
               </Link>
 
@@ -351,12 +357,45 @@ export const ClientDashboardPage: React.FC = () => {
                                 Pay Remaining Amount ({formatCurrency(balanceDue)})
                               </Button>
                             )}
-                            {paidAmount > 0 && (
+                            {(() => {
+                              const receiptTarget = paidAmount > 0 ? getLatestBookingReceiptTarget(booking) : null;
+                              if (!receiptTarget) return null;
+                              const sp = (booking.payments || []).filter((p: any) => p.status === 'SUCCESS');
+                              const latestP = sp[sp.length - 1];
+                              return (
+                                <>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    leftIcon={<Eye className="w-3.5 h-3.5 text-purple-600" />}
+                                    onClick={() => setViewingReceipt(receiptTarget)}
+                                    title="View latest Payment Receipt"
+                                  >
+                                    View Receipt
+                                  </Button>
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    leftIcon={<Download className="w-3.5 h-3.5 text-blue-600" />}
+                                    onClick={() =>
+                                      downloadReceiptPdf(
+                                        latestP || receiptTarget.id,
+                                        `Receipt-${receiptTarget.label || booking.bookingReference}.pdf`
+                                      )
+                                    }
+                                    title="Download Payment Receipt"
+                                  >
+                                    Receipt
+                                  </Button>
+                                </>
+                              );
+                            })()}
+                            {paidAmount > 0 && balanceDue <= 0 && (booking.paymentStatus === 'PAID' || (booking.paymentStatus as string) === 'PAID_FULL') && (
                               booking.invoice?.id ? (
                                 <>
                                   <Link to={`/invoices/${booking.invoice.id}`}>
                                     <Button variant="outline" size="sm" leftIcon={<FileText className="w-3.5 h-3.5 text-blue-600" />}>
-                                      View Bill
+                                      View Invoice
                                     </Button>
                                   </Link>
                                   <Button
@@ -370,7 +409,7 @@ export const ClientDashboardPage: React.FC = () => {
                                       downloadInvoicePdf(targetId, booking.bookingReference);
                                     }}
                                   >
-                                    PDF
+                                    Invoice
                                   </Button>
                                 </>
                               ) : (
@@ -385,7 +424,7 @@ export const ClientDashboardPage: React.FC = () => {
                                     downloadInvoicePdf(targetId, booking.bookingReference);
                                   }}
                                 >
-                                  Bill PDF
+                                  Invoice
                                 </Button>
                               )
                             )}
@@ -529,6 +568,13 @@ export const ClientDashboardPage: React.FC = () => {
         }}
         booking={selectedDetailBooking}
         onRefresh={loadDashboardData}
+      />
+
+      <ReceiptPdfModal
+        isOpen={!!viewingReceipt}
+        onClose={() => setViewingReceipt(null)}
+        targetIdOrReference={viewingReceipt?.id || null}
+        receiptNumber={viewingReceipt?.label}
       />
     </div>
   );
