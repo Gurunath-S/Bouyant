@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import { exhibitionService } from '../../../services/exhibitions/exhibitionService';
 import { Exhibition } from '../../../types';
 import { Button } from '../../../components/ui/Button';
@@ -17,7 +18,6 @@ import {
   HelpCircle,
   AlertTriangle,
   AlertCircle,
-  CheckCircle2,
   Loader2,
   Search,
   X,
@@ -67,36 +67,24 @@ export const AdminEventsPage: React.FC = () => {
   const [exhibitionToDelete, setExhibitionToDelete] = useState<Exhibition | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [notification, setNotification] = useState<{
-    type: 'success' | 'error';
-    title?: string;
-    message: string;
-  } | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   // Capture notifications passed via navigation (e.g. from event builder after create/update)
   useEffect(() => {
     const stateNotif = (location.state as any)?.notification;
     if (stateNotif) {
-      setNotification({
-        type: stateNotif.type || 'success',
-        title: stateNotif.title,
-        message: stateNotif.message || (typeof stateNotif === 'string' ? stateNotif : ''),
-      });
+      const msg = stateNotif.message || (typeof stateNotif === 'string' ? stateNotif : '');
+      const isError = stateNotif.type === 'error';
+      const showToast = isError ? toast.error : toast.success;
+      if (stateNotif.title && msg) {
+        showToast(stateNotif.title, { description: msg });
+      } else {
+        showToast(stateNotif.title || msg || 'Action completed.');
+      }
       // Clear location state so refreshing or soft navigation doesn't replay the notification
       window.history.replaceState({}, document.title);
     }
   }, [location.state]);
-
-  // Auto-dismiss notification after 7 seconds
-  useEffect(() => {
-    if (notification) {
-      const timer = setTimeout(() => {
-        setNotification(null);
-      }, 7000);
-      return () => clearTimeout(timer);
-    }
-  }, [notification]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -180,10 +168,7 @@ export const AdminEventsPage: React.FC = () => {
       setIsDeleting(true);
       setDeleteError(null);
       await exhibitionService.deleteExhibition(exhibitionToDelete.id, force);
-      setNotification({
-        type: 'success',
-        message: `Exhibition "${exhibitionToDelete.title}" deleted successfully.`,
-      });
+      toast.success(`Exhibition "${exhibitionToDelete.title}" deleted successfully.`);
       setExhibitionToDelete(null);
       await fetchEvents();
     } catch (err: any) {
@@ -207,10 +192,7 @@ export const AdminEventsPage: React.FC = () => {
     setUpdatingStatusId(eventId);
     try {
       await exhibitionService.updateExhibition(eventId, { status: newStatus });
-      setNotification({
-        type: 'success',
-        message: `Exhibition status updated to ${newStatus}.`,
-      });
+      toast.success(`Exhibition status updated to ${newStatus}.`);
     } catch (err: any) {
       console.error('Failed to update status:', err);
       // Revert optimistic update on failure
@@ -219,10 +201,7 @@ export const AdminEventsPage: React.FC = () => {
         err.response?.data?.message ||
         err.message ||
         'Failed to update exhibition status.';
-      setNotification({
-        type: 'error',
-        message: apiMsg,
-      });
+      toast.error(apiMsg);
     } finally {
       setUpdatingStatusId(null);
     }
@@ -263,54 +242,6 @@ export const AdminEventsPage: React.FC = () => {
           </Button>
         </div>
       </div>
-
-      {/* Notification Banner */}
-      {notification && (
-        <div
-          className={`p-4 rounded-2xl border flex items-start justify-between shadow-xs transition-all animate-in fade-in slide-in-from-top-2 duration-200 ${
-            notification.type === 'success'
-              ? 'bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-100 border-emerald-300 dark:border-emerald-700/80 shadow-emerald-500/5'
-              : 'bg-rose-50/90 dark:bg-rose-950/60 text-rose-900 dark:text-rose-100 border-rose-300 dark:border-rose-700/80 shadow-rose-500/5'
-          }`}
-        >
-          <div className="flex items-start gap-3">
-            <div
-              className={`p-1.5 rounded-xl shrink-0 mt-0.5 ${
-                notification.type === 'success'
-                  ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-rose-100 dark:bg-rose-900/60 text-rose-600 dark:text-rose-400'
-              }`}
-            >
-              {notification.type === 'success' ? (
-                <CheckCircle2 className="w-5 h-5" />
-              ) : (
-                <AlertCircle className="w-5 h-5" />
-              )}
-            </div>
-            <div>
-              {notification.title && (
-                <h4 className="font-bold text-xs uppercase tracking-wide opacity-90">
-                  {notification.title}
-                </h4>
-              )}
-              <p
-                className={`text-xs font-medium leading-relaxed ${
-                  notification.title ? 'mt-0.5 text-slate-700 dark:text-slate-300' : ''
-                }`}
-              >
-                {notification.message}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setNotification(null)}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-colors ml-4 shrink-0"
-            title="Dismiss message"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
 
       {/* Quick Status Overview Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">

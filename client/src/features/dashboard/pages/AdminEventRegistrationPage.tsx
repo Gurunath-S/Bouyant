@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { Link, useSearchParams, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import { exhibitionService } from '../../../services/exhibitions/exhibitionService';
 import { bookingService } from '../../../services/bookings/bookingService';
 import { Exhibition, Booking } from '../../../types';
@@ -8,15 +9,15 @@ import { Button } from '../../../components/ui/Button';
 import { BackButton } from '../../../components/ui/BackButton';
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { formatDisplayDate } from '../../../utils/date';
+import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
 import {
-  downloadInvoicePdf,
   downloadReceiptPdf,
   getLatestBookingReceiptTarget,
-} from '../../../utils/downloadInvoicePdf';
+} from '../../../utils/downloadReceiptPdf';
 import { AdminRegisterExhibitorModal } from '../components/AdminRegisterExhibitorModal';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
 import { ContractFormModal } from '../../bookings/components/ContractFormModal';
-import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 import { buildContractDataFromBooking } from '../../bookings/components/contractUtils';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { TablePagination } from '../../../components/ui/TablePagination';
@@ -71,7 +72,12 @@ export const AdminEventRegistrationPage: React.FC = () => {
   useEffect(() => {
     const navNotification = (location.state as any)?.notification;
     if (navNotification) {
-      setSuccessBanner(navNotification.message || navNotification.title || 'Exhibition saved successfully.');
+      const msg = navNotification.message || navNotification.title || 'Exhibition saved successfully.';
+      if (navNotification.type === 'error') {
+        toast.error(msg);
+      } else {
+        toast.success(msg);
+      }
       window.history.replaceState({}, document.title);
     }
   }, [location.state]);
@@ -117,7 +123,6 @@ export const AdminEventRegistrationPage: React.FC = () => {
   const [contractBooking, setContractBooking] = useState<Booking | null>(null);
   const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
   const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
-  const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
 
   const handleShareEvent = async (e: Exhibition) => {
@@ -234,9 +239,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
 
   const handleRegistrationSuccess = (newBooking: any) => {
     const bookingRef = newBooking?.bookingReference || newBooking?.data?.bookingReference || 'N/A';
-    setSuccessBanner(
-      `Registration created successfully! Reference: ${bookingRef}. Stalls allocated.`
-    );
+    toast.success(`Registration created successfully! Reference: ${bookingRef}. Stalls allocated.`);
     // Optimistically update adminBookings immediately so statistics update without delay
     if (newBooking) {
       const formattedBooking: Booking = {
@@ -258,7 +261,6 @@ export const AdminEventRegistrationPage: React.FC = () => {
     fetchExhibitions();
     fetchRegisteredBookings(registrarFilterRef.current, balanceOnlyFilterRef.current, deskScopeRef.current);
     setActiveTab('ADMIN_DATA');
-    setTimeout(() => setSuccessBanner(null), 8000);
   };
 
   const currentUpcomingEvent = useMemo(() => {
@@ -499,23 +501,6 @@ export const AdminEventRegistrationPage: React.FC = () => {
           </p>
         </div>
       </div>
-
-      {/* Success Notification Banner */}
-      {successBanner && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-semibold flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>{successBanner}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setSuccessBanner(null)}
-            className="text-emerald-700 hover:text-emerald-900 font-bold ml-4"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800">
@@ -1273,7 +1258,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
                               <>
                                 <button
                                   type="button"
-                                  title="View latest Payment Bill / Receipt PDF"
+                                  title="View latest Payment Receipt"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setViewingReceipt(receiptTarget);
@@ -1281,11 +1266,11 @@ export const AdminEventRegistrationPage: React.FC = () => {
                                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                                 >
                                   <Eye className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                                  <span>View Bill</span>
+                                  <span>View Receipt</span>
                                 </button>
                                 <button
                                   type="button"
-                                  title="Download Payment Bill / Receipt PDF"
+                                  title="Download Payment Receipt"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     downloadReceiptPdf(
@@ -1296,7 +1281,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
                                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                                 >
                                   <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
-                                  <span>Bill</span>
+                                  <span>Receipt</span>
                                 </button>
                               </>
                             );
@@ -1308,7 +1293,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
                           (b.paymentStatus === 'PAID_FULL' || b.paymentStatus === 'PAID') && (
                             <button
                               type="button"
-                              title="Download Official Tax Invoice PDF"
+                              title="Download Official Tax Invoice"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 downloadInvoicePdf(b);
@@ -1372,12 +1357,11 @@ export const AdminEventRegistrationPage: React.FC = () => {
         />
       )}
 
-      <InvoicePdfModal
+      <ReceiptPdfModal
         isOpen={!!viewingReceipt}
         onClose={() => setViewingReceipt(null)}
         targetIdOrReference={viewingReceipt?.id || null}
-        invoiceNumber={viewingReceipt?.label}
-        documentType="RECEIPT"
+        receiptNumber={viewingReceipt?.label}
       />
 
       {/* Complete Payment Modal for Pending Balance */}
@@ -1389,7 +1373,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
           onSuccess={() => {
             setPayingBooking(null);
             fetchRegisteredBookings(registrarFilterRef.current, balanceOnlyFilterRef.current, deskScopeRef.current);
-            setSuccessBanner(`Payment recorded successfully for booking #${payingBooking.bookingReference}`);
+            toast.success(`Payment recorded successfully for booking #${payingBooking.bookingReference}`);
           }}
           isAdminMode={true}
         />
