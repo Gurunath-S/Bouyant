@@ -23,15 +23,15 @@ import {
 import { Button } from '../../../components/ui/Button';
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { formatDisplayDate, formatCurrency } from '../../../utils/date';
+import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
 import {
-  downloadInvoicePdf,
   downloadReceiptPdf,
   getLatestBookingReceiptTarget,
-} from '../../../utils/downloadInvoicePdf';
+} from '../../../utils/downloadReceiptPdf';
 
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
-import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 
 export const ClientDashboardPage: React.FC = () => {
   const { user } = useAuthStore();
@@ -159,7 +159,7 @@ export const ClientDashboardPage: React.FC = () => {
               </Link>
               <Link to="/invoices">
                 <Button variant="secondary" leftIcon={<FileText className="w-4 h-4" />}>
-                  Invoices
+                  Invoices &amp; Receipts
                 </Button>
               </Link>
 
@@ -369,9 +369,9 @@ export const ClientDashboardPage: React.FC = () => {
                                     size="sm"
                                     leftIcon={<Eye className="w-3.5 h-3.5 text-purple-600" />}
                                     onClick={() => setViewingReceipt(receiptTarget)}
-                                    title="View latest Payment Bill / Receipt PDF"
+                                    title="View latest Payment Receipt"
                                   >
-                                    View Bill
+                                    View Receipt
                                   </Button>
                                   <Button
                                     variant="secondary"
@@ -383,9 +383,9 @@ export const ClientDashboardPage: React.FC = () => {
                                         `Receipt-${receiptTarget.label || booking.bookingReference}.pdf`
                                       )
                                     }
-                                    title="Download Payment Bill / Receipt (PDF)"
+                                    title="Download Payment Receipt"
                                   >
-                                    Bill PDF
+                                    Receipt
                                   </Button>
                                 </>
                               );
@@ -409,7 +409,7 @@ export const ClientDashboardPage: React.FC = () => {
                                       downloadInvoicePdf(targetId, booking.bookingReference);
                                     }}
                                   >
-                                    Invoice PDF
+                                    Invoice
                                   </Button>
                                 </>
                               ) : (
@@ -424,7 +424,7 @@ export const ClientDashboardPage: React.FC = () => {
                                     downloadInvoicePdf(targetId, booking.bookingReference);
                                   }}
                                 >
-                                  Invoice PDF
+                                  Invoice
                                 </Button>
                               )
                             )}
@@ -570,12 +570,11 @@ export const ClientDashboardPage: React.FC = () => {
         onRefresh={loadDashboardData}
       />
 
-      <InvoicePdfModal
+      <ReceiptPdfModal
         isOpen={!!viewingReceipt}
         onClose={() => setViewingReceipt(null)}
         targetIdOrReference={viewingReceipt?.id || null}
-        invoiceNumber={viewingReceipt?.label}
-        documentType="RECEIPT"
+        receiptNumber={viewingReceipt?.label}
       />
     </div>
   );
