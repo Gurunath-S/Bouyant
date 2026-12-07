@@ -589,6 +589,9 @@ export class PaymentsService {
               razorpaySignature:
                 data.razorpay_signature,
               paymentMethod: rzpMethod,
+              razorpayMethod: razorpayPayment.method
+              ? String(razorpayPayment.method).toUpperCase()
+              : null,
               bankName: currentPayment.bankName || rzpBankDetails,
               paidAt: new Date(),
               installmentType: bookingIsFullyPaid ? "FULL_PAID" : `PARTIAL_PAID|DUE${formatDateDMY(currentPayment?.nextPaymentDate)}`
@@ -671,11 +674,12 @@ export class PaymentsService {
           }
         }
 
-        const receipt = await BookingsService.createReceipt(tx, booking, currentPayment, paymentAmount);
+        const finalPaymentRecord = updatedPayment || currentPayment;
+        const receipt = await BookingsService.createReceipt(tx, booking, finalPaymentRecord, paymentAmount);
 
         // Generate Official Tax Invoice ONLY when full payment is completed
         const invoice = bookingIsFullyPaid
-          ? await BookingsService.createInvoice(tx, booking, currentPayment, grandTotal)
+          ? await BookingsService.createInvoice(tx, booking, finalPaymentRecord, grandTotal)
           : null;
         try {
           await updateBookingPaymentReminder(
@@ -1120,9 +1124,14 @@ export class PaymentsService {
     // Filter by payment plan (Full vs Partial) — independent axis
     if (plan && plan !== 'ALL') {
       if (plan === 'FULL') {
-        // Full payment: installmentType is null or explicitly 'FULL'
+        // Full payment: installmentType is null or a full-payment variant ('FULL', 'FULL_PAID', 'FULL_PAYMENT')
         andConditions.push({
-          OR: [{ installmentType: null }, { installmentType: 'FULL' }],
+          OR: [
+            { installmentType: null },
+            { installmentType: 'FULL' },
+            { installmentType: 'FULL_PAID' },
+            { installmentType: 'FULL_PAYMENT' },
+          ],
         });
       } else if (plan === 'PARTIAL') {
         // Partial: installmentType starts with 'PARTIAL_' (e.g. PARTIAL_PAID, PARTIAL_BALANCE|DUE:...)
@@ -1180,6 +1189,7 @@ export class PaymentsService {
           { razorpayPaymentId: { contains: q, mode: 'insensitive' } },
           { transactionId: { contains: q, mode: 'insensitive' } },
           { paymentMethod: { contains: q, mode: 'insensitive' } },
+          { razorpayMethod: { contains: q, mode: 'insensitive' } },
           { booking: { bookingReference: { contains: q, mode: 'insensitive' } } },
           { booking: { company: { name: { contains: q, mode: 'insensitive' } } } },
           { booking: { exhibition: { title: { contains: q, mode: 'insensitive' } } } },
@@ -1500,7 +1510,7 @@ export class PaymentsService {
             amount,
             currency: 'INR',
             status: PaymentStatus.SUCCESS,
-            provider: 'OFFLINE_ADMIN',
+            provider: input.user.role === 'STAFF' ? 'OFFLINE_STAFF' : 'OFFLINE_ADMIN',
             paymentMode: PaymentMode.CASH,
             paymentMethod: 'DIRECT_ADMIN',
             installmentType: installmentTypeStr,
