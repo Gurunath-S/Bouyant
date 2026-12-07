@@ -336,8 +336,7 @@ export const InvoiceDetailPage: React.FC = () => {
                 leftIcon={<Download className="h-4 w-4 text-white" />}
                 className="bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs px-2.5 sm:px-3"
               >
-                <span className="hidden sm:inline">Download PDF (.pdf)</span>
-                <span className="sm:hidden">Download PDF</span>
+                Download Invoice
               </Button>
             </>
           )}
