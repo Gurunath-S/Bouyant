@@ -342,6 +342,7 @@ model Payment {
   razorpayOrderId   String?       @unique
   razorpayPaymentId String?       @unique
   razorpaySignature String?
+  razorpayMethod    String?
   installmentType   String?
   paymentMethod     String?
   paymentMode       PaymentMode?
@@ -372,7 +373,8 @@ model Payment {
 
 model Invoice {
   id            String        @id @default(uuid())
-  invoiceNumber String        @unique
+  invoiceNumber String
+  financialYear String?
   bookingId     String
   paymentId     String?       @unique
   companyId     String
@@ -391,10 +393,17 @@ model Invoice {
   payment       Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   company       Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
+  @@unique([financialYear, invoiceNumber])
   @@index([invoiceNumber])
   @@index([bookingId])
   @@index([companyId])
   @@index([isDeleted])
+}
+
+model InvoiceSequence {
+  financialYear String   @id
+  lastNumber    Int      @default(0)
+  updatedAt     DateTime @updatedAt
 }
 
 model Receipt {
