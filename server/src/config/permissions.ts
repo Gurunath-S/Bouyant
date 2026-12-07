@@ -149,11 +149,55 @@ export const DEFAULT_ROLE_PAGE_ACCESS: Record<UserRole, string[]> = {
     'companies',
     'bookings',
     'payments',
-    'reports',
   ],
   CLIENT: [
     'dashboard',
   ],
+};
+
+export interface StaffScopedBookingLike {
+  bookedByUserId?: string | null;
+  userId?: string | null;
+  bookingSource?: string | null;
+  company?: { spcode?: string | null } | null;
+}
+
+/**
+ * Strip privileged governance page access if assigned to a STAFF user.
+ */
+export const sanitizeRolePageAccess = (
+  role: string | undefined,
+  pageAccess?: string[] | null
+): string[] => {
+  if (!Array.isArray(pageAccess)) return [];
+  return role === 'STAFF'
+    ? pageAccess.filter((pageId) => pageId !== 'governance')
+    : pageAccess;
+};
+
+/**
+ * Check whether a STAFF user owns or is attributed to a specific booking record.
+ */
+export const canStaffAccessBooking = (
+  user: { userId?: string; spcode?: string | null } | undefined,
+  booking: StaffScopedBookingLike | null | undefined
+): boolean => {
+  if (!user?.userId || !booking) return false;
+  if (booking.bookedByUserId === user.userId || booking.userId === user.userId) {
+    return true;
+  }
+
+  const staffCode = user.spcode?.trim().toLowerCase();
+  const companyCode = booking.company?.spcode?.trim().toLowerCase();
+  return Boolean(
+    !booking.bookedByUserId &&
+      !booking.userId &&
+      staffCode &&
+      companyCode &&
+      companyCode === staffCode &&
+      booking.bookingSource !== 'ADMIN_DIRECT' &&
+      booking.bookingSource !== 'SUPERADMIN_MANUAL'
+  );
 };
 
 export const hasUserPermission = (
@@ -165,10 +209,11 @@ export const hasUserPermission = (
   if (permission === Permissions.PROFILE_MANAGE) return true;
 
   // Custom page access grants check
-  const effectivePages =
+  const rawEffectivePages =
     user.pageAccess && user.pageAccess.length > 0
       ? user.pageAccess
       : DEFAULT_ROLE_PAGE_ACCESS[user.role as UserRole] || [];
+  const effectivePages = sanitizeRolePageAccess(user.role, rawEffectivePages);
 
   // Report viewing permissions: granted if user has 'reports' page access
   const reportPermissions: Permission[] = [
@@ -184,7 +229,7 @@ export const hasUserPermission = (
   const roleSet = ROLE_PERMISSIONS[user.role as UserRole];
   if (roleSet && roleSet.has(permission)) return true;
 
-  if (effectivePages.includes('governance')) {
+  if (user.role !== 'STAFF' && effectivePages.includes('governance')) {
     const govPermissions: Permission[] = [
       Permissions.USER_VIEW,
       Permissions.USER_CREATE_ADMIN,

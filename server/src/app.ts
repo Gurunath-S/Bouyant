@@ -20,7 +20,7 @@ import { notificationRoutes } from './modules/notifications/notifications.routes
 import { userRoutes } from './modules/users/users.routes.js';
 import { reportRoutes } from './modules/reports/reports.routes.js';
 import { uploadRoutes } from './modules/upload/upload.routes.js';
-import {receiptRoutes} from './modules/receipt/receipt.routes.js'
+import { receiptRoutes } from './modules/receipt/receipt.routes.js'
 
 export const createApp = (): Express => {
   const app = express();
@@ -94,8 +94,8 @@ export const createApp = (): Express => {
   app.use('/api/v1/users', userRoutes);
   app.use('/api/v1/reports', reportRoutes);
   app.use('/api/v1/upload', uploadRoutes);
-  app.use('/api/v1/receipt',receiptRoutes);
-  
+  app.use('/api/v1/receipt', receiptRoutes);
+
   // 404 Fallback Handler
   app.use((req: Request, res: Response) => {
     res.status(404).json({
