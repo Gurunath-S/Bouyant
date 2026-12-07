@@ -35,6 +35,8 @@ export interface ContractFormViewData {
     rightLogoUrl?: string | null;
     leftFit: 'contain' | 'cover';
     rightFit: 'contain' | 'cover';
+    showLogoBorder: boolean;
+    accentColor: string;
   };
   meta: {
     dateStr: string;
@@ -150,6 +152,15 @@ const formatOrdinalDateLong = (dateInput?: string | Date | null): string => {
   return `${String(day).padStart(2, '0')}${suffix} ${months[d.getMonth()]}, ${d.getFullYear()}`;
 };
 
+export const DEFAULT_CONTRACT_ACCENT_COLOR = '#eab308';
+
+export const normalizeContractAccentColor = (raw?: string | null): string => {
+  if (typeof raw === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.trim())) {
+    return raw.trim().toLowerCase();
+  }
+  return DEFAULT_CONTRACT_ACCENT_COLOR;
+};
+
 export const formatContractHeaderDates = (
   startInput?: string | null,
   endInput?: string | null,
@@ -171,15 +182,12 @@ export const formatContractHeaderDates = (
     };
   }
   const endDt = !isNaN(e.getTime()) && e >= s ? e : s;
-  const days: Date[] = [];
-  const cursor = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+  const startDay = new Date(s.getFullYear(), s.getMonth(), s.getDate());
   const endDay = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate());
-  let guard = 0;
-  while (cursor <= endDay && guard < 15) {
-    days.push(new Date(cursor));
-    cursor.setDate(cursor.getDate() + 1);
-    guard++;
-  }
+  const totalDays = Math.max(
+    1,
+    Math.round((endDay.getTime() - startDay.getTime()) / 86400000) + 1
+  );
 
   const monthsUpper = [
     'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
@@ -188,19 +196,54 @@ export const formatContractHeaderDates = (
   const monthsShort = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-  let datesLine = '';
-  if (days.length === 1) {
-    datesLine = `${String(s.getDate()).padStart(2, '0')} ${monthsUpper[s.getMonth()]} ${s.getFullYear()}`;
-  } else if (s.getMonth() === endDt.getMonth() && s.getFullYear() === endDt.getFullYear()) {
-    const nums = days.map((d) => String(d.getDate()).padStart(2, '0'));
-    const joined = nums.length > 1 ? `${nums.slice(0, -1).join(', ')} & ${nums[nums.length - 1]}` : nums[0];
-    datesLine = `${joined} ${monthsUpper[s.getMonth()]} ${s.getFullYear()}`;
-  } else {
-    datesLine = `${String(s.getDate()).padStart(2, '0')} ${monthsShort[s.getMonth()]} – ${String(endDt.getDate()).padStart(2, '0')} ${monthsShort[endDt.getMonth()]} ${endDt.getFullYear()}`;
-  }
+  const padDay = (d: Date) => String(d.getDate()).padStart(2, '0');
 
-  const dayNames = days.map((d) => weekdays[d.getDay()]);
-  const weekdaysStr = dayNames.length > 1 ? `${dayNames.slice(0, -1).join(', ')} & ${dayNames[dayNames.length - 1]}` : dayNames[0] || '';
+  let datesLine = '';
+  let weekdaysStr = '';
+
+  if (totalDays === 1) {
+    datesLine = `${padDay(startDay)} ${monthsUpper[startDay.getMonth()]} ${startDay.getFullYear()}`;
+    weekdaysStr = weekdays[startDay.getDay()];
+  } else if (totalDays <= 4) {
+    const shortDays: Date[] = [];
+    for (let i = 0; i < totalDays; i++) {
+      const d = new Date(startDay);
+      d.setDate(startDay.getDate() + i);
+      shortDays.push(d);
+    }
+
+    if (
+      startDay.getMonth() === endDay.getMonth() &&
+      startDay.getFullYear() === endDay.getFullYear()
+    ) {
+      const nums = shortDays.map((d) => padDay(d));
+      const joined = `${nums.slice(0, -1).join(', ')} & ${nums[nums.length - 1]}`;
+      datesLine = `${joined} ${monthsUpper[startDay.getMonth()]} ${startDay.getFullYear()}`;
+    } else if (startDay.getFullYear() === endDay.getFullYear()) {
+      datesLine = `${padDay(startDay)} ${monthsShort[startDay.getMonth()]} – ${padDay(endDay)} ${monthsShort[endDay.getMonth()]} ${endDay.getFullYear()}`;
+    } else {
+      datesLine = `${padDay(startDay)} ${monthsShort[startDay.getMonth()]} ${startDay.getFullYear()} – ${padDay(endDay)} ${monthsShort[endDay.getMonth()]} ${endDay.getFullYear()}`;
+    }
+
+    const dayNames = shortDays.map((d) => weekdays[d.getDay()]);
+    weekdaysStr = `${dayNames.slice(0, -1).join(', ')} & ${dayNames[dayNames.length - 1]}`;
+  } else {
+    if (
+      startDay.getMonth() === endDay.getMonth() &&
+      startDay.getFullYear() === endDay.getFullYear()
+    ) {
+      datesLine = `${padDay(startDay)} – ${padDay(endDay)} ${monthsUpper[startDay.getMonth()]} ${startDay.getFullYear()}`;
+    } else if (startDay.getFullYear() === endDay.getFullYear()) {
+      datesLine = `${padDay(startDay)} ${monthsShort[startDay.getMonth()]} – ${padDay(endDay)} ${monthsShort[endDay.getMonth()]} ${endDay.getFullYear()}`;
+    } else {
+      datesLine = `${padDay(startDay)} ${monthsShort[startDay.getMonth()]} ${startDay.getFullYear()} – ${padDay(endDay)} ${monthsShort[endDay.getMonth()]} ${endDay.getFullYear()}`;
+    }
+
+    weekdaysStr =
+      totalDays <= 6
+        ? `${weekdays[startDay.getDay()]} to ${weekdays[endDay.getDay()]}`
+        : 'Daily';
+  }
 
   const formatTime12 = (time24?: string | null, dtFallback?: Date, defaultStr = '10:00am') => {
     if (time24 && /^\d{1,2}:\d{2}$/.test(time24)) {
@@ -438,6 +481,8 @@ export function buildContractDataFromBooking(booking: Booking): ContractFormView
       rightLogoUrl: cfg.logos?.rightUrl || null,
       leftFit: cfg.logos?.leftFit === 'cover' ? 'cover' : 'contain',
       rightFit: cfg.logos?.rightFit === 'cover' ? 'cover' : 'contain',
+      showLogoBorder: cfg.logos?.showBorder !== false,
+      accentColor: normalizeContractAccentColor(cfg.accentColor),
     },
     meta: {
       dateStr: formatDMY(booking.createdAt || new Date()),
@@ -584,6 +629,8 @@ export function buildContractDataFromPreview(params: {
       rightLogoUrl: cfg.logos?.rightUrl || null,
       leftFit: cfg.logos?.leftFit === 'cover' ? 'cover' : 'contain',
       rightFit: cfg.logos?.rightFit === 'cover' ? 'cover' : 'contain',
+      showLogoBorder: cfg.logos?.showBorder !== false,
+      accentColor: normalizeContractAccentColor(cfg.accentColor),
     },
     meta: {
       dateStr: formatDMY(new Date()),
