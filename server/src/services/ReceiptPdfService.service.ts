@@ -38,6 +38,8 @@ interface ReceiptPdfData {
     paymentMode: string;
     amount: number;
     paymentReference?: string;
+    razorpayMethod?: string;
+    transactionId?: string;
     chequeNumber?: string;
     chequeDate?: Date | string;
     bankName?: string;
@@ -95,6 +97,12 @@ static buildReceiptPdfData(
 
     paymentInfo: {
       paymentReference: payment?.paymentReference || '',
+      razorpayMethod:
+        payment?.razorpayMethod ||
+        (['UPI', 'CARD', 'NETBANKING', 'WALLET'].includes(String(payment?.paymentMethod || '').toUpperCase())
+          ? payment?.paymentMethod
+          : ''),
+      transactionId: payment?.transactionId || payment?.razorpayPaymentId || '',
 
       paymentMode:
         payment?.paymentMode ||
@@ -171,6 +179,9 @@ static buildDocDefinition(data: ReceiptPdfData): TDocumentDefinitions {
     : '';
   const bankText = isCheque ? data.paymentInfo.bankName || '' : '';
   const onlineDateText = isOnline ? formatDate(data.receiptDate) : '';
+  const onlineMethod = isOnline ? (data.paymentInfo.razorpayMethod || '').toUpperCase() : '';
+  const onlineTitle = onlineMethod ? `ONLINE RAZORPAY (${onlineMethod})` : 'ONLINE RAZORPAY';
+  const transactionIdText = isOnline ? data.paymentInfo.transactionId || '' : '';
 
   const BLACK = '#000000';
   const LINE = 0.7;
@@ -285,8 +296,8 @@ static buildDocDefinition(data: ReceiptPdfData): TDocumentDefinitions {
     ],
   });
 
-  const checkboxTitle = (title: string, checked: boolean): Content => ({
-    columns: [checkbox(checked), { text: title, fontSize: 12, margin: [4, 3, 0, 0] }],
+  const checkboxTitle = (title: string, checked: boolean, fontSize = 12): Content => ({
+    columns: [checkbox(checked), { text: title, fontSize, margin: [4, 3, 0, 0] }],
   });
 
   const separator = (): Content => ({
@@ -471,13 +482,13 @@ static buildDocDefinition(data: ReceiptPdfData): TDocumentDefinitions {
   };
 
   // ONLINE (Razorpay / GPay) -> tick + date + amount.  NAME / GPAY NO stay blank (UI only)
-  const gpayCol: Content = {
+   const gpayCol: Content = {
     width: '*',
     stack: [
-      checkboxTitle('GPAY', isOnline),
-      underlineRow('DATE:', onlineDateText, 70, 8, 22),
-      underlineRow('GPAY NO:', '', 70, 4, 22),
-      amountBox(70, 8, isOnline ? amountText : ''),
+      checkboxTitle(onlineTitle, isOnline, 9.5),
+      underlineRow('DATE:', onlineDateText, 85, 8, 22),
+      underlineRow('TRANSACTION ID:', transactionIdText, 85, 4, 22, 8.5),
+      amountBox(85, 8, isOnline ? amountText : ''),
     ],
   };
 

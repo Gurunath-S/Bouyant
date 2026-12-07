@@ -206,20 +206,7 @@ const formatDate = (date?: Date): string => {
   const year = date.getFullYear();
   return `${day}/${month}/${year}`;
 };
- 
-const _formatOrdinalDate = (date?: Date): string => {
-  if (!date) return '';
-  const day = date.getDate();
-  const monthNames = [
-    'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
-    'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
-  ];
-  const month = monthNames[date.getMonth()];
-  const year = date.getFullYear();
-  const suffix = (day >= 11 && day <= 13) ? 'th' : ['th', 'st', 'nd', 'rd', 'th', 'th', 'th', 'th', 'th', 'th'][day % 10];
-  return `${day}${suffix} ${month}, ${year}`;
-};
- 
+
 const formatExhibitionDateRange = (ex: { startDate?: Date; endDate?: Date }): string => {
   if (!ex.startDate || !ex.endDate) return '20th, 21st & 22nd NOVEMBER, 2026';
   const formatShortDate = (d: Date) => {
