@@ -911,9 +911,6 @@ export const BookingWizardPage: React.FC = () => {
   }
 
   const selectedStallsObj = stalls.filter((s) => selectedStallIds.includes(s.id));
-  const basePrice = selectedStallsObj.reduce((sum, s) => sum + Number(s.price), 0);
-  const effectivePartialPercent = Math.max(50, Math.min(99, partialPercentage));
-  const _payableToday = paymentType === 'PARTIAL' ? Math.round(basePrice * (effectivePartialPercent / 100)) : basePrice;
 
   return (
     <div

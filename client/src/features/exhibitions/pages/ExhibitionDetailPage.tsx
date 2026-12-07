@@ -119,22 +119,6 @@ export const ExhibitionDetailPage: React.FC = () => {
     scrollToSection('section-venue-location');
   };
 
-  const [currentUpcomingEvent, setCurrentUpcomingEvent] = useState<Exhibition | null>(null);
-
-  const fetchCurrentUpcoming = useCallback(async () => {
-    try {
-      const all = await exhibitionService.getExhibitions('PUBLISHED');
-      const now = new Date();
-      const active = all.filter((e) => new Date(e.endDate) >= now);
-      if (active.length > 0) {
-        active.sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
-        setCurrentUpcomingEvent(active[0]);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }, []);
-
   const fetchExhibition = useCallback(async () => {
     if (!slug) return;
     try {
@@ -169,8 +153,7 @@ export const ExhibitionDetailPage: React.FC = () => {
   useEffect(() => {
     setActivePhotoIndex(0);
     fetchExhibition();
-    fetchCurrentUpcoming();
-  }, [fetchExhibition, fetchCurrentUpcoming]);
+  }, [fetchExhibition]);
 
   if (loading) {
     return (
@@ -205,7 +188,6 @@ export const ExhibitionDetailPage: React.FC = () => {
     );
   }
 
-  const _isCurrentUpcoming = !currentUpcomingEvent || (exhibition && exhibition.id === currentUpcomingEvent.id);
   const totalSlots = stalls.length > 0
     ? stalls.length
     : (typeof exhibition.totalStalls === 'number' && exhibition.totalStalls > 0)
