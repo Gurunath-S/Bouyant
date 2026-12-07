@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { bookingService } from '../../../services/bookings/bookingService';
 import { exhibitionService } from '../../../services/exhibitions/exhibitionService';
 import { Booking, Exhibition } from '../../../types';
@@ -7,14 +8,9 @@ import { BookmarkCheck, Eye, Search, RefreshCw, CreditCard, Download, Trash2, Al
 import { BookingStatusBadge, PaymentStatusBadge } from '../../../components/ui/Badge';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
 import { ContractFormModal } from '../../bookings/components/ContractFormModal';
-import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
 import { buildContractDataFromBooking } from '../../bookings/components/contractUtils';
 import { CompletePaymentModal } from '../../payments/components/CompletePaymentModal';
-import {
-  downloadInvoicePdf,
-  downloadReceiptPdf,
-  getLatestBookingReceiptTarget,
-} from '../../../utils/downloadInvoicePdf';
+import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
 import { useAuthStore } from '../../../stores/authStore';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
@@ -34,7 +30,6 @@ export const AdminBookingsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [inspectedBooking, setInspectedBooking] = useState<Booking | null>(null);
   const [contractBooking, setContractBooking] = useState<Booking | null>(null);
-  const [viewingReceipt, setViewingReceipt] = useState<{ id: string; label?: string } | null>(null);
   const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
   const [bookingToDelete, setBookingToDelete] = useState<Booking | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -132,7 +127,9 @@ export const AdminBookingsPage: React.FC = () => {
     try {
       setIsDeleting(true);
       setDeleteError(null);
+      const deletedRef = bookingToDelete.bookingReference || bookingToDelete.id;
       await bookingService.deleteBooking(bookingToDelete.id);
+      toast.success(`Booking "${deletedRef}" deleted successfully.`);
       setBookingToDelete(null);
       await fetchBookings();
     } catch (err: any) {
@@ -447,50 +444,6 @@ export const AdminBookingsPage: React.FC = () => {
                           )}
 
                           {Number(b.paidAmount || 0) > 0 &&
-                            b.status !== 'CANCELLED' &&
-                            b.status !== 'EXPIRED' && (() => {
-                              const receiptTarget = getLatestBookingReceiptTarget(b);
-                              if (!receiptTarget) return null;
-                              const successPayments = (b.payments || []).filter((p: any) => p.status === 'SUCCESS');
-                              const latestP = successPayments[successPayments.length - 1];
-                              return (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setViewingReceipt(receiptTarget);
-                                    }}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-200 dark:border-purple-800 rounded transition-colors"
-                                    title="View latest Payment Bill / Receipt PDF"
-                                  >
-                                    <Eye className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                                    <span>View Bill</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      downloadReceiptPdf(
-                                        latestP || receiptTarget.id,
-                                        `Receipt-${receiptTarget.label || b.bookingReference}.pdf`
-                                      );
-                                    }}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded transition-colors"
-                                    title={
-                                      successPayments.length > 1
-                                        ? 'Download latest Payment Bill / Receipt PDF (click row to view all payment bills)'
-                                        : 'Download Payment Bill / Receipt PDF'
-                                    }
-                                  >
-                                    <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-                                    <span>Bill</span>
-                                  </button>
-                                </>
-                              );
-                            })()}
-
-                          {Number(b.paidAmount || 0) > 0 &&
                             Number(b.balanceAmount ?? 0) <= 0 &&
                             b.status !== 'CANCELLED' &&
                             b.status !== 'EXPIRED' &&
@@ -505,7 +458,7 @@ export const AdminBookingsPage: React.FC = () => {
                                 downloadInvoicePdf(targetId, b.bookingReference);
                               }}
                               className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded transition-colors"
-                              title="Download Official Tax Invoice PDF"
+                              title="Download Official Tax Invoice"
                             >
                               <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                               <span>Invoice</span>
@@ -571,14 +524,6 @@ export const AdminBookingsPage: React.FC = () => {
           defaultRecipientEmail={contractBooking.contactEmail || contractBooking.company?.email || ''}
         />
       )}
-
-      <InvoicePdfModal
-        isOpen={!!viewingReceipt}
-        onClose={() => setViewingReceipt(null)}
-        targetIdOrReference={viewingReceipt?.id || null}
-        invoiceNumber={viewingReceipt?.label}
-        documentType="RECEIPT"
-      />
 
       {/* Complete Payment Modal for Pending Balance */}
       {payingBooking && (
