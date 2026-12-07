@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback, cloneElement } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, cloneElement } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface TooltipProps {
@@ -10,6 +10,7 @@ export interface TooltipProps {
   disabled?: boolean;
   className?: string;
   maxWidth?: string;
+  animate?: boolean;
   children: React.ReactElement;
 }
 
@@ -22,9 +23,11 @@ export const Tooltip: React.FC<TooltipProps> = ({
   disabled = false,
   className = '',
   maxWidth,
+  animate = true,
   children,
 }) => {
   const [isVisible, setIsVisible] = useState(false);
+  const [isPositioned, setIsPositioned] = useState(false);
   const [coords, setCoords] = useState<{ x: number; y: number; actualPos: string }>({
     x: 0,
     y: 0,
@@ -43,19 +46,20 @@ export const Tooltip: React.FC<TooltipProps> = ({
     const tipW = tooltipEl ? tooltipEl.offsetWidth : 120;
     const tipH = tooltipEl ? tooltipEl.offsetHeight : 32;
     const gap = 7;
+    const edgePad = 12;
 
     let x = 0;
     let y = 0;
     let actualPos = position;
 
-    // Viewport dimensions
-    const vpW = window.innerWidth;
-    const vpH = window.innerHeight;
+    // Viewport dimensions excluding scrollbars
+    const vpW = document.documentElement.clientWidth || window.innerWidth;
+    const vpH = document.documentElement.clientHeight || window.innerHeight;
 
     if (position === 'top') {
       x = rect.left + rect.width / 2 - tipW / 2;
       y = rect.top - tipH - gap;
-      if (y < 8) {
+      if (y < edgePad) {
         // Flip to bottom if clipping top
         y = rect.bottom + gap;
         actualPos = 'bottom';
@@ -63,7 +67,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
     } else if (position === 'bottom') {
       x = rect.left + rect.width / 2 - tipW / 2;
       y = rect.bottom + gap;
-      if (y + tipH > vpH - 8) {
+      if (y + tipH > vpH - edgePad) {
         // Flip to top if clipping bottom
         y = rect.top - tipH - gap;
         actualPos = 'top';
@@ -71,7 +75,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
     } else if (position === 'left') {
       x = rect.left - tipW - gap;
       y = rect.top + rect.height / 2 - tipH / 2;
-      if (x < 8) {
+      if (x < edgePad) {
         // Flip to right if clipping left
         x = rect.right + gap;
         actualPos = 'right';
@@ -79,7 +83,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
     } else if (position === 'right') {
       x = rect.right + gap;
       y = rect.top + rect.height / 2 - tipH / 2;
-      if (x + tipW > vpW - 8) {
+      if (x + tipW > vpW - edgePad) {
         // Flip to left if clipping right
         x = rect.left - tipW - gap;
         actualPos = 'left';
@@ -87,8 +91,8 @@ export const Tooltip: React.FC<TooltipProps> = ({
     }
 
     // Clamp inside viewport
-    x = Math.max(8, Math.min(vpW - tipW - 8, x));
-    y = Math.max(8, Math.min(vpH - tipH - 8, y));
+    x = Math.max(edgePad, Math.min(vpW - tipW - edgePad, x));
+    y = Math.max(edgePad, Math.min(vpH - tipH - edgePad, y));
 
     setCoords({ x, y, actualPos });
   }, [position]);
@@ -97,14 +101,15 @@ export const Tooltip: React.FC<TooltipProps> = ({
     if (disabled || !content) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => {
-      calculateCoords();
+      setIsPositioned(false);
       setIsVisible(true);
     }, delay);
-  }, [disabled, content, delay, calculateCoords]);
+  }, [disabled, content, delay]);
 
   const hideTooltip = useCallback(() => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     setIsVisible(false);
+    setIsPositioned(false);
   }, []);
 
   // Update position if window resizes or scrolls while visible
@@ -119,12 +124,13 @@ export const Tooltip: React.FC<TooltipProps> = ({
     };
   }, [isVisible, calculateCoords]);
 
-  // Recalculate once DOM tooltip element is rendered to adjust size
-  useEffect(() => {
+  // Recalculate before paint once DOM tooltip element mounts at full natural width
+  useLayoutEffect(() => {
     if (isVisible) {
       calculateCoords();
+      setIsPositioned(true);
     }
-  }, [isVisible, calculateCoords]);
+  }, [isVisible, calculateCoords, content, description]);
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -181,10 +187,13 @@ export const Tooltip: React.FC<TooltipProps> = ({
             ref={tooltipRef}
             style={{
               position: 'fixed',
-              left: `${coords.x}px`,
-              top: `${coords.y}px`,
+              left: isPositioned ? `${coords.x}px` : '0px',
+              top: isPositioned ? `${coords.y}px` : '0px',
+              visibility: isPositioned ? 'visible' : 'hidden',
             }}
-            className={`z-[99999] pointer-events-none select-none max-w-xs animate-in fade-in zoom-in-95 duration-100 ${className}`}
+            className={`z-[99999] pointer-events-none select-none w-max max-w-[calc(100vw-24px)] ${
+              isPositioned && animate ? 'animate-in fade-in duration-75' : ''
+            } ${className}`}
           >
             <div
               className={`bg-slate-900/95 backdrop-blur-md text-white text-[11px] font-medium px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700/80 flex flex-col gap-1 ${
