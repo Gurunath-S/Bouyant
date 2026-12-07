@@ -12,7 +12,9 @@ export interface ExhibitionContractConfig {
     position?: 'right' | 'left';
     leftFit?: 'contain' | 'cover';
     rightFit?: 'contain' | 'cover';
+    showBorder?: boolean;
   };
+  accentColor?: string;
   website?: string;
   hallText?: string;
   bankDetails?: {
@@ -57,6 +59,8 @@ export interface ContractFormData {
     logosPosition: 'right' | 'left';
     leftLogoUrl?: string | null;
     rightLogoUrl?: string | null;
+    showLogoBorder: boolean;
+    accentColor: string;
   };
   meta: {
     dateStr: string;
@@ -108,6 +112,15 @@ const formatDMY = (d?: Date | string | null): string => {
   return dt.toFormat('dd/MM/yyyy');
 };
 
+const DEFAULT_CONTRACT_ACCENT_COLOR = '#eab308';
+
+const normalizeContractAccentColor = (raw?: string | null): string => {
+  if (typeof raw === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.trim())) {
+    return raw.trim().toLowerCase();
+  }
+  return DEFAULT_CONTRACT_ACCENT_COLOR;
+};
+
 const formatExhibitionHeaderDates = (
   startInput?: Date | string | null,
   endInput?: Date | string | null
@@ -129,35 +142,48 @@ const formatExhibitionHeaderDates = (
   }
 
   const endDt = e.isValid && e >= s ? e : s;
-  const days: DateTime[] = [];
-  let cursor = s.startOf('day');
+  const startDay = s.startOf('day');
   const endDay = endDt.startOf('day');
-  let guard = 0;
-  while (cursor <= endDay && guard < 15) {
-    days.push(cursor);
-    cursor = cursor.plus({ days: 1 });
-    guard++;
-  }
+  const totalDays = Math.max(1, Math.round(endDay.diff(startDay, 'days').days) + 1);
 
   let datesLine = '';
-  if (days.length === 1) {
-    datesLine = s.toFormat('dd LLLL yyyy').toUpperCase();
-  } else if (s.month === endDt.month && s.year === endDt.year) {
-    const dayNums = days.map((d) => d.toFormat('dd'));
-    const joinedDays =
-      dayNums.length > 1
-        ? `${dayNums.slice(0, -1).join(', ')} & ${dayNums[dayNums.length - 1]}`
-        : dayNums[0];
-    datesLine = `${joinedDays} ${s.toFormat('LLLL yyyy')}`.toUpperCase();
-  } else {
-    datesLine = `${s.toFormat('dd LLL')} - ${endDt.toFormat('dd LLL yyyy')}`.toUpperCase();
-  }
+  let weekdaysStr = '';
 
-  const weekdayNames = days.map((d) => d.toFormat('cccc'));
-  const weekdaysStr =
-    weekdayNames.length > 1
-      ? `${weekdayNames.slice(0, -1).join(', ')} & ${weekdayNames[weekdayNames.length - 1]}`
-      : weekdayNames[0] || '';
+  if (totalDays === 1) {
+    datesLine = startDay.toFormat('dd LLLL yyyy').toUpperCase();
+    weekdaysStr = startDay.toFormat('cccc');
+  } else if (totalDays <= 4) {
+    const shortDays: DateTime[] = [];
+    for (let i = 0; i < totalDays; i++) {
+      shortDays.push(startDay.plus({ days: i }));
+    }
+
+    if (startDay.month === endDay.month && startDay.year === endDay.year) {
+      const dayNums = shortDays.map((d) => d.toFormat('dd'));
+      const joinedDays = `${dayNums.slice(0, -1).join(', ')} & ${dayNums[dayNums.length - 1]}`;
+      datesLine = `${joinedDays} ${startDay.toFormat('LLLL yyyy')}`.toUpperCase();
+    } else if (startDay.year === endDay.year) {
+      datesLine = `${startDay.toFormat('dd LLL')} - ${endDay.toFormat('dd LLL yyyy')}`.toUpperCase();
+    } else {
+      datesLine = `${startDay.toFormat('dd LLL yyyy')} - ${endDay.toFormat('dd LLL yyyy')}`.toUpperCase();
+    }
+
+    const weekdayNames = shortDays.map((d) => d.toFormat('cccc'));
+    weekdaysStr = `${weekdayNames.slice(0, -1).join(', ')} & ${weekdayNames[weekdayNames.length - 1]}`;
+  } else {
+    if (startDay.month === endDay.month && startDay.year === endDay.year) {
+      datesLine = `${startDay.toFormat('dd')} - ${endDay.toFormat('dd LLLL yyyy')}`.toUpperCase();
+    } else if (startDay.year === endDay.year) {
+      datesLine = `${startDay.toFormat('dd LLL')} - ${endDay.toFormat('dd LLL yyyy')}`.toUpperCase();
+    } else {
+      datesLine = `${startDay.toFormat('dd LLL yyyy')} - ${endDay.toFormat('dd LLL yyyy')}`.toUpperCase();
+    }
+
+    weekdaysStr =
+      totalDays <= 6
+        ? `${startDay.toFormat('cccc')} to ${endDay.toFormat('cccc')}`
+        : 'Daily';
+  }
 
   const fmtTime = (dt: DateTime) => {
     const mins = dt.minute;
@@ -348,6 +374,8 @@ export class ContractPdfService {
         logosPosition: cfg.logos?.position === 'left' ? 'left' : 'right',
         leftLogoUrl: cfg.logos?.leftUrl || null,
         rightLogoUrl: cfg.logos?.rightUrl || null,
+        showLogoBorder: cfg.logos?.showBorder !== false,
+        accentColor: normalizeContractAccentColor(cfg.accentColor),
       },
       meta: {
         dateStr: formatDMY(booking.createdAt || new Date()),
@@ -498,6 +526,8 @@ export class ContractPdfService {
         logosPosition: cfg.logos?.position === 'left' ? 'left' : 'right',
         leftLogoUrl: cfg.logos?.leftUrl || null,
         rightLogoUrl: cfg.logos?.rightUrl || null,
+        showLogoBorder: cfg.logos?.showBorder !== false,
+        accentColor: normalizeContractAccentColor(cfg.accentColor),
       },
       meta: {
         dateStr: formatDMY(new Date()),
@@ -584,6 +614,11 @@ export class ContractPdfService {
       paddingBottom: () => 3,
     };
 
+    const accentColor = normalizeContractAccentColor(data.exhibition.accentColor);
+    const showLogoBorder = data.exhibition.showLogoBorder !== false;
+    const logoBorderColor = accentColor === DEFAULT_CONTRACT_ACCENT_COLOR ? '#facc15' : accentColor;
+    const borderWidth = showLogoBorder ? 1.2 : 0;
+
     const makeLogoBox = (dataUri: string | null) => ({
       table: {
         widths: ['*'],
@@ -604,10 +639,10 @@ export class ContractPdfService {
         ],
       },
       layout: {
-        hLineWidth: () => 1.2,
-        vLineWidth: () => 1.2,
-        hLineColor: () => '#facc15',
-        vLineColor: () => '#facc15',
+        hLineWidth: () => borderWidth,
+        vLineWidth: () => borderWidth,
+        hLineColor: () => logoBorderColor,
+        vLineColor: () => logoBorderColor,
         paddingLeft: () => 0,
         paddingRight: () => 0,
         paddingTop: () => 0,
@@ -734,10 +769,10 @@ export class ContractPdfService {
         // =================== PAGE 1 ===================
         { columns: headerColumns, margin: [0, 0, 0, 5] },
 
-        // Golden Yellow Horizontal Divider Line
+        // Header Accent Horizontal Divider Line
         {
           canvas: [
-            { type: 'line', x1: 0, y1: 0, x2: 547, y2: 0, lineWidth: 2.2, lineColor: '#eab308' },
+            { type: 'line', x1: 0, y1: 0, x2: 547, y2: 0, lineWidth: 2.2, lineColor: accentColor },
           ],
           margin: [0, 2, 0, 6],
         },
