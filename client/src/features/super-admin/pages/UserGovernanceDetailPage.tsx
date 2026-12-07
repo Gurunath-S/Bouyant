@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import { userService } from '../../../services/users/userService';
 import { AdminStaffUser } from '../../../types';
 import { BackButton } from '../../../components/ui/BackButton';
@@ -9,12 +10,13 @@ import { Input } from '../../../components/ui/Input';
 import { PaymentStatusBadge } from '../../../components/ui/Badge';
 import { showConfirm } from '../../../stores/dialogStore';
 import { formatDisplayDate } from '../../../utils/date';
+import { buildChangedUserUpdatePayload } from '../utils/userEditUtils';
+import { downloadInvoicePdf } from '../../../utils/downloadInvoicePdf';
 import {
-  downloadInvoicePdf,
   downloadReceiptPdf,
   getPaymentReceiptTarget,
-} from '../../../utils/downloadInvoicePdf';
-import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
+} from '../../../utils/downloadReceiptPdf';
+import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
 import {
   ShieldCheck,
   UserCheck,
@@ -53,7 +55,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { BookingDetailModal } from '../../bookings/components/BookingDetailModal';
-import { getUserEffectivePageAccess } from '../../../config/pageAccess';
+import { getUserEffectivePageAccess, sanitizeRolePageAccess } from '../../../config/pageAccess';
 import { useAuthStore } from '../../../stores/authStore';
 
 const PAGE_ICON_CONFIG: Record<
@@ -113,7 +115,7 @@ const PAGE_ICON_CONFIG: Record<
 const DEFAULT_ROLE_PAGE_ACCESS: Record<string, string[]> = {
   SUPERADMIN: ['dashboard', 'events_floorplans', 'event_register', 'companies', 'bookings', 'payments', 'reports', 'governance'],
   ADMIN: ['dashboard', 'events_floorplans', 'event_register', 'companies', 'bookings', 'payments', 'reports'],
-  STAFF: ['dashboard', 'event_register', 'companies', 'bookings', 'payments', 'reports'],
+  STAFF: ['dashboard', 'event_register', 'companies', 'bookings', 'payments'],
   CLIENT: ['dashboard'],
 };
 
@@ -142,7 +144,6 @@ export const UserGovernanceDetailPage: React.FC = () => {
   const [paymentSearchQuery, setPaymentSearchQuery] = useState('');
   const [stallSearchQuery, setStallSearchQuery] = useState('');
   const [togglingStatus, setTogglingStatus] = useState(false);
-  const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Reset Password State
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
@@ -182,6 +183,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
     spcode: '',
   });
   const [editPassword, setEditPassword] = useState('');
+  const [changeEditPassword, setChangeEditPassword] = useState(false);
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [editSendNotificationEmail, setEditSendNotificationEmail] = useState(true);
   const [bookingSearchQuery, setBookingSearchQuery] = useState('');
@@ -212,7 +214,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
         ? (user.role as any)
         : 'ADMIN';
     setEditUserRole(role);
-    setEditUserPages(getUserEffectivePageAccess(user));
+    setEditUserPages(sanitizeRolePageAccess(role, getUserEffectivePageAccess(user)));
     setEditForm({
       name: user.name || '',
       email: user.email || '',
@@ -221,6 +223,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
       spcode: user.spcode || '',
     });
     setEditPassword('');
+    setChangeEditPassword(false);
     setShowEditPassword(false);
     setEditSendNotificationEmail(true);
     setEditModalError(null);
@@ -230,7 +233,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
   const handleEditRoleChange = (newRole: 'SUPERADMIN' | 'ADMIN' | 'STAFF') => {
     setEditUserRole(newRole);
-    setEditUserPages([...(DEFAULT_ROLE_PAGE_ACCESS[newRole] || ['dashboard'])]);
+    setEditUserPages(sanitizeRolePageAccess(newRole, [...(DEFAULT_ROLE_PAGE_ACCESS[newRole] || ['dashboard'])]));
     if (editFieldErrors.pageAccess) {
       setEditFieldErrors((prev) => ({ ...prev, pageAccess: undefined }));
     }
@@ -306,7 +309,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
       }
     }
 
-    if (trimmedPassword && trimmedPassword.length < 8) {
+    if (changeEditPassword && trimmedPassword && trimmedPassword.length < 8) {
       errors.password = 'Password must be at least 8 characters long';
     }
 
@@ -326,28 +329,29 @@ export const UserGovernanceDetailPage: React.FC = () => {
     }
 
     try {
-      setSavingEdit(true);
-      const payload: any = {
+      const payload = buildChangedUserUpdatePayload(user, {
         name: trimmedName,
         email: trimmedEmail,
         username: trimmedUsername,
         phone: trimmedPhone,
+        spcode: trimmedSpcode,
         role: editUserRole,
-      };
+        pageAccess: editUserPages,
+        password: changeEditPassword ? trimmedPassword : '',
+        sendNotificationEmail: editSendNotificationEmail,
+      });
 
-      if (!isClient) {
-        payload.spcode = trimmedSpcode;
-        payload.pageAccess = editUserPages;
-      } else {
-        payload.spcode = trimmedSpcode || undefined;
-        payload.pageAccess = [];
+      if (Object.keys(payload).length === 0) {
+        setIsEditModalOpen(false);
+        setEditModalError(null);
+        setEditFieldErrors({});
+        setEditPassword('');
+        setChangeEditPassword(false);
+        toast.info(`No changes made to "${user.name}".`);
+        return;
       }
 
-      if (trimmedPassword) {
-        payload.password = trimmedPassword;
-        payload.sendNotificationEmail = editSendNotificationEmail;
-      }
-
+      setSavingEdit(true);
       const updated = await userService.updateUser(user.id, payload);
       setUser((prev) =>
         prev
@@ -364,16 +368,15 @@ export const UserGovernanceDetailPage: React.FC = () => {
           }
           : null
       );
-      setActionNotice({
-        type: 'success',
-        message: `User "${updated.name}" profile updated successfully!${trimmedPassword ? ' Password updated.' : ''}`,
-      });
+      toast.success(
+        `User "${updated.name}" profile updated successfully!${payload.password ? ' New password has been applied.' : ''}`
+      );
       setIsEditModalOpen(false);
       setEditModalError(null);
       setEditFieldErrors({});
       setEditPassword('');
+      setChangeEditPassword(false);
       setSavingEdit(false);
-      setTimeout(() => setActionNotice(null), 5000);
       fetchUserData().catch((fetchErr) => {
         console.warn('Background fetchUserData failed:', fetchErr);
       });
@@ -396,21 +399,14 @@ export const UserGovernanceDetailPage: React.FC = () => {
         sendNotificationEmail,
         resetUsername.trim() || undefined
       );
-      setActionNotice({
-        type: 'success',
-        message: res.message || 'Password reset successfully.',
-      });
+      toast.success(res.message || 'Password reset successfully.');
       setIsResetModalOpen(false);
       setNewPassword('');
       if (resetUsername.trim()) {
         setUser((prev) => (prev ? { ...prev, username: resetUsername.trim() } : null));
       }
-      setTimeout(() => setActionNotice(null), 5000);
     } catch (err: any) {
-      setActionNotice({
-        type: 'error',
-        message: err?.response?.data?.message || err?.message || 'Failed to reset password.',
-      });
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to reset password.');
     } finally {
       setResettingPassword(false);
     }
@@ -453,17 +449,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
       setTogglingStatus(true);
       const updated = await userService.toggleStatus(user.id, nextState);
       setUser((prev) => (prev ? { ...prev, isActive: updated.isActive } : null));
-      setActionNotice({
-        type: 'success',
-        message: `Account status updated: ${user.name} is now ${nextState ? 'Active' : 'Deactivated'}.`,
-      });
-      setTimeout(() => setActionNotice(null), 5000);
+      toast.success(`Account status updated: ${user.name} is now ${nextState ? 'Active' : 'Deactivated'}.`);
     } catch (err: any) {
       console.error('Failed to toggle status:', err);
-      setActionNotice({
-        type: 'error',
-        message: err?.response?.data?.message || 'Failed to update account state.',
-      });
+      toast.error(err?.response?.data?.message || 'Failed to update account state.');
     } finally {
       setTogglingStatus(false);
     }
@@ -474,14 +463,11 @@ export const UserGovernanceDetailPage: React.FC = () => {
     try {
       setDeletingUser(true);
       await userService.deleteUser(user.id);
+      toast.success(`User account "${user.name}" permanently deleted.`);
       navigate('/workspace/users');
     } catch (err: any) {
-      setActionNotice({
-        type: 'error',
-        message: err?.response?.data?.message || err?.message || 'Failed to delete user account.',
-      });
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to delete user account.');
       setIsDeleteModalOpen(false);
-      setTimeout(() => setActionNotice(null), 5000);
     } finally {
       setDeletingUser(false);
     }
@@ -705,31 +691,6 @@ export const UserGovernanceDetailPage: React.FC = () => {
       <div className="flex items-center justify-between">
         <BackButton to="/workspace/users" label="Back to User Governance" />
       </div>
-
-      {/* Action Toast Alert */}
-      {actionNotice && (
-        <div
-          className={`p-4 rounded-2xl border text-xs flex items-center justify-between animate-fadeIn ${actionNotice.type === 'success'
-            ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-            : 'bg-rose-50 dark:bg-rose-950/70 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-300'
-            }`}
-        >
-          <div className="flex items-center gap-2 font-bold">
-            {actionNotice.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600" />
-            )}
-            <span>{actionNotice.message}</span>
-          </div>
-          <button
-            onClick={() => setActionNotice(null)}
-            className="text-xs opacity-60 hover:opacity-100 font-bold"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Hero Profile Banner Card */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs relative overflow-hidden">
@@ -1260,7 +1221,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                                 }}
                                 className="text-[10px] py-0.5 px-2 font-bold"
                               >
-                                PDF
+                                Invoice
                               </Button>
                             </div>
                           </div>
@@ -1336,7 +1297,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                                   onClick={() => setViewingReceipt(getPaymentReceiptTarget(p))}
                                   className="text-[10px] py-0.5 px-2 font-bold text-purple-700"
                                 >
-                                  View Bill
+                                  View Receipt
                                 </Button>
                               )}
                               <Button
@@ -1356,7 +1317,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                                 }}
                                 className="text-[10px] py-0.5 px-2 font-bold"
                               >
-                                PDF Bill
+                                {p.status === 'SUCCESS' && getPaymentReceiptTarget(p) ? 'Receipt' : 'Invoice'}
                               </Button>
                             </div>
                           </div>
@@ -1777,7 +1738,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                               }}
                               className="text-xs py-1 px-2.5 font-bold"
                             >
-                              PDF
+                              Invoice
                             </Button>
                           </div>
                         </td>
@@ -1916,7 +1877,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                                 onClick={() => setViewingReceipt(getPaymentReceiptTarget(p))}
                                 className="text-xs py-1 px-2.5 font-bold text-purple-700"
                               >
-                                View Bill
+                                View Receipt
                               </Button>
                             )}
                             <Button
@@ -1936,7 +1897,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
                               }}
                               className="text-xs py-1 px-2.5 font-bold"
                             >
-                              PDF Bill
+                              {p.status === 'SUCCESS' && getPaymentReceiptTarget(p) ? 'Receipt' : 'Invoice'}
                             </Button>
                           </div>
                         </td>
@@ -2233,7 +2194,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
         }}
         title={`Reset Password: ${user.name}`}
       >
-        <form onSubmit={handleResetPassword} className="space-y-4 text-xs">
+        <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4 text-xs">
           {/* Target User & Company Identity Card */}
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
             <div className="flex items-center justify-between">
@@ -2301,6 +2262,8 @@ export const UserGovernanceDetailPage: React.FC = () => {
             <div className="relative">
               <input
                 type={showResetPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                name="detail-reset-new-password"
                 required
                 minLength={8}
                 value={newPassword}
@@ -2389,7 +2352,7 @@ export const UserGovernanceDetailPage: React.FC = () => {
         title={editUserRole === 'CLIENT' ? `Edit Client Profile: ${user.name}` : `Edit User Profile: ${user.name}`}
         maxWidth={editUserRole === 'CLIENT' ? 'xl' : '6xl'}
       >
-        <form onSubmit={handleEditSubmit} className="space-y-4 text-xs max-h-[82vh] overflow-y-auto pr-1">
+        <form onSubmit={handleEditSubmit} autoComplete="off" className="space-y-4 text-xs max-h-[82vh] overflow-y-auto pr-1">
           {/* In-Modal Alert Banner */}
           {editModalError && (
             <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2.5 shadow-xs animate-fadeIn">
@@ -2567,11 +2530,27 @@ export const UserGovernanceDetailPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Password Change Field (Optional for all user roles) */}
+              {/* Password Change Field (Explicit opt-in prevents browser autofill) */}
               <div className="p-3 rounded-xl border border-slate-200/90 dark:border-slate-700/90 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 text-xs">
-                    Change Password <span className="text-slate-400 font-normal text-[10px]">(Optional)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={changeEditPassword}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setChangeEditPassword(checked);
+                        if (!checked) {
+                          setEditPassword('');
+                          setShowEditPassword(false);
+                          if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
+                        }
+                      }}
+                      className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500 cursor-pointer"
+                    />
+                    <span>
+                      Change Password <span className="text-slate-400 font-normal text-[10px]">(Optional)</span>
+                    </span>
                   </label>
                   <button
                     type="button"
@@ -2581,52 +2560,63 @@ export const UserGovernanceDetailPage: React.FC = () => {
                       for (let i = 0; i < 6; i++) {
                         pwd += chars.charAt(Math.floor(Math.random() * chars.length));
                       }
+                      setChangeEditPassword(true);
                       setEditPassword(pwd);
                       setShowEditPassword(true);
                       if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
                       if (editModalError) setEditModalError(null);
                     }}
-                    className="text-[10px] font-bold text-[#09539b] dark:text-blue-400 hover:underline"
+                    className="text-[10px] font-bold text-[#09539b] dark:text-blue-400 hover:underline cursor-pointer"
                   >
                     Generate Random
                   </button>
                 </div>
-                <div className="relative">
-                  <Input
-                    type={showEditPassword ? 'text' : 'password'}
-                    placeholder="Leave blank to keep current password"
-                    value={editPassword}
-                    error={editFieldErrors.password}
-                    onChange={(e) => {
-                      setEditPassword(e.target.value);
-                      if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
-                      if (editModalError) setEditModalError(null);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowEditPassword(!showEditPassword)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                    title={showEditPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showEditPassword ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-                  </button>
-                </div>
-                <p className="text-[10px] text-slate-400">
-                  Minimum 8 characters. Only fill if you wish to reset or change this user's password.
-                </p>
-                {editPassword && (
-                  <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
-                    <input
-                      type="checkbox"
-                      checked={editSendNotificationEmail}
-                      onChange={(e) => setEditSendNotificationEmail(e.target.checked)}
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500"
-                    />
-                    <span className="text-[10px] text-slate-600 dark:text-slate-300">
-                      Send password update notification email to user
-                    </span>
-                  </label>
+                {changeEditPassword ? (
+                  <>
+                    <div className="relative">
+                      <Input
+                        type={showEditPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        name="detail-edit-new-password"
+                        placeholder="Enter new password (min 8 chars)"
+                        value={editPassword}
+                        error={editFieldErrors.password}
+                        onChange={(e) => {
+                          setEditPassword(e.target.value);
+                          if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: undefined }));
+                          if (editModalError) setEditModalError(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowEditPassword(!showEditPassword)}
+                        className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        title={showEditPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showEditPassword ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-400">
+                      Minimum 8 characters. Uncheck above to keep the existing password unchanged.
+                    </p>
+                    {editPassword && (
+                      <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
+                        <input
+                          type="checkbox"
+                          checked={editSendNotificationEmail}
+                          onChange={(e) => setEditSendNotificationEmail(e.target.checked)}
+                          className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500"
+                        />
+                        <span className="text-[10px] text-slate-600 dark:text-slate-300">
+                          Send password update notification email to user
+                        </span>
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[10px] text-slate-400">
+                    Existing password will remain unchanged. Check &quot;Change Password&quot; only if you want to set a new password.
+                  </p>
                 )}
               </div>
             </div>
@@ -2642,7 +2632,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
                         Page Permissions *
                       </span>
                       <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        {editUserPages.length}/{PAGE_ACCESS_ITEMS.length}
+                        {sanitizeRolePageAccess(editUserRole, editUserPages).length}/
+                        {editUserRole === 'STAFF'
+                          ? PAGE_ACCESS_ITEMS.filter((p) => p.id !== 'governance').length
+                          : PAGE_ACCESS_ITEMS.length}
                       </span>
                     </div>
                     <p className="text-[10px] text-slate-400 mt-0.5">
@@ -2652,14 +2645,21 @@ export const UserGovernanceDetailPage: React.FC = () => {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => setEditUserPages([...(DEFAULT_ROLE_PAGE_ACCESS[editUserRole] || ['dashboard'])])}
+                      onClick={() => setEditUserPages(sanitizeRolePageAccess(editUserRole, [...(DEFAULT_ROLE_PAGE_ACCESS[editUserRole] || ['dashboard'])]))}
                       className="px-2 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded border border-slate-200 dark:border-slate-700 transition-colors shadow-2xs"
                     >
                       Reset
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditUserPages(PAGE_ACCESS_ITEMS.map((p) => p.id))}
+                      onClick={() =>
+                        setEditUserPages(
+                          (editUserRole === 'STAFF'
+                            ? PAGE_ACCESS_ITEMS.filter((p) => p.id !== 'governance')
+                            : PAGE_ACCESS_ITEMS
+                          ).map((p) => p.id)
+                        )
+                      }
                       className="px-2 py-1 text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded border border-blue-200 dark:border-blue-800 transition-colors shadow-2xs"
                     >
                       All
@@ -2676,7 +2676,10 @@ export const UserGovernanceDetailPage: React.FC = () => {
 
                 {/* 2-Column Permissions Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
-                  {PAGE_ACCESS_ITEMS.map((page) => {
+                  {(editUserRole === 'STAFF'
+                    ? PAGE_ACCESS_ITEMS.filter((p) => p.id !== 'governance')
+                    : PAGE_ACCESS_ITEMS
+                  ).map((page) => {
                     const isSelected = editUserPages.includes(page.id);
                     const config = PAGE_ICON_CONFIG[page.id] || {
                       icon: Layers,
@@ -2847,12 +2850,11 @@ export const UserGovernanceDetailPage: React.FC = () => {
         />
       )}
 
-      <InvoicePdfModal
+      <ReceiptPdfModal
         isOpen={!!viewingReceipt}
         onClose={() => setViewingReceipt(null)}
         targetIdOrReference={viewingReceipt?.id || null}
-        invoiceNumber={viewingReceipt?.label}
-        documentType="RECEIPT"
+        receiptNumber={viewingReceipt?.label}
       />
     </div>
   );
