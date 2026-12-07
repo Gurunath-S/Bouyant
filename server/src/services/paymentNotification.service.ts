@@ -98,7 +98,7 @@ static async sendPaymentEmails(emailData: {
         }
       }
 
-      if(receipt){
+      if (receipt && !isFullyPaid) {
          try {
           const pdfData =ReceiptPdfService.buildReceiptPdfData(receipt,receipt.booking,receipt.payment);
 
@@ -320,7 +320,7 @@ static async sendPaymentEmails(emailData: {
       // Only send invoice notification on WhatsApp when full payment is completed
       const isPendingCheque = payment.paymentMode === 'CHEQUE' && payment.status === 'PENDING';
       const isFullBalanceSettled = finalBalance ? finalBalance.lte(0) : Number(booking.balanceAmount || 0) <= 0;
-      const canSendWhatsapp = !isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS' && invoice !== null && isFullBalanceSettled;
+      const canSendWhatsapp =!isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS' && (isFullBalanceSettled ? invoice !== null : Boolean(receipt?.id));
 
       if (canSendWhatsapp) {
         try {
@@ -331,6 +331,7 @@ static async sendPaymentEmails(emailData: {
             booking,
             payment,
             invoice,
+            receipt,
             paymentAmount: paymentAmount.toNumber(),
             balanceAmount: balanceNum,
             nextPaymentDate: payment.nextPaymentDate || booking.nextPaymentDate,

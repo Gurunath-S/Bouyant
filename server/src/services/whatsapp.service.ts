@@ -6,7 +6,8 @@ import { getStallAreaSqMt } from '../utils/stallArea.js';
 export interface SendConfirmationParams {
   booking: any;
   payment: any;
-  invoice: any;
+  invoice?: any;
+  receipt?:any;
   paymentAmount: number;
   balanceAmount?: number; // 👈 Add this
   nextPaymentDate?: Date | string | null; // 👈 Add this
@@ -30,31 +31,40 @@ export class WhatsappService {
 
    private static readonly API_BASE = 'https://backend.askeva.io/v1/message/send-message';
 
-  static generateSignedDownloadUrl(invoiceId: string, bookingId: string): string {
-    const token = jwt.sign(
-      { invoiceId, bookingId, purpose: 'INVOICE_DOWNLOAD' },
-      env.JWT_SECRET,
-      { expiresIn: '15m' } // Valid for 15 minutes
-    );
+  static generateSignedDownloadUrl(
+  targetId: string,
+  bookingId: string,
+  type: 'INVOICE' | 'RECEIPT' = 'INVOICE'
+): string {
+  const purpose = type === 'RECEIPT' ? 'RECEIPT_DOWNLOAD' : 'INVOICE_DOWNLOAD';
+  const token = jwt.sign(
+    { targetId, invoiceId: targetId, bookingId, purpose },
+    env.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
 
-    const baseUrl = env.API_BASE_URL || `http://localhost:${env.PORT}`;
-    return `${baseUrl}/api/v1/invoices/public/${invoiceId}/pdf?token=${token}`;
-  }
+  const baseUrl = env.API_BASE_URL || `http://localhost:${env.PORT}`;
+  return type === 'RECEIPT'
+    ? `${baseUrl}/api/v1/receipt/public/${targetId}/receipt?token=${token}`
+    : `${baseUrl}/api/v1/invoices/public/${targetId}/pdf?token=${token}`;
+}
 
-  /**       
-   * Validate token from query param
-   */
-  static verifySignedToken(token: string, invoiceId: string): boolean {
-    try {
-      const decoded: any = jwt.verify(token, env.JWT_SECRET);
-      return decoded.purpose === 'INVOICE_DOWNLOAD' && decoded.invoiceId === invoiceId;
-    } catch {
-      return false;
-    }
+static verifySignedToken(
+  token: string,
+  targetId: string,
+  expectedPurpose: 'INVOICE_DOWNLOAD' | 'RECEIPT_DOWNLOAD' = 'INVOICE_DOWNLOAD'
+): boolean {
+  try {
+    const decoded: any = jwt.verify(token, env.JWT_SECRET);
+    const idMatch = decoded.targetId === targetId || decoded.invoiceId === targetId;
+    return decoded.purpose === expectedPurpose && idMatch;
+  } catch {
+    return false;
   }
+}
 
    static async sendBookingConfirmation(params: SendConfirmationParams): Promise<void> {
-    const { booking, invoice, paymentAmount, balanceAmount = 0, nextPaymentDate } = params;
+    const { booking, invoice,receipt, paymentAmount, balanceAmount = 0, nextPaymentDate } = params;
     try {
       const askEvaToken = process.env.ASKEVA_TOKEN;
       if (!askEvaToken) {
@@ -69,7 +79,7 @@ export class WhatsappService {
       }
       const formattedPhone = rawPhone.startsWith('91') && rawPhone.length > 10 ? rawPhone : `91${rawPhone.slice(-10)}`;
       // 2. Generate secure 15-min signed download link
-      const downloadUrl = this.generateSignedDownloadUrl(invoice.id, booking.id);
+
       // 3. Format stall numbers & dimensions (Common reuse)
       const stallNumbers = (booking.stalls || [])
         .map((s: any) => s.stall?.stallNumber || s.stallId)
@@ -97,6 +107,17 @@ export class WhatsappService {
         { type: 'text', text: stallDimensions },
         { type: 'text', text: Math.round(paymentAmount).toString() },
       ];
+      const isReceipt = isPartial && Boolean(receipt?.id);
+      if (!isReceipt && !invoice?.id) {
+        console.warn(`⚠️ [ASKEVA] Missing ${isPartial ? 'receipt' : 'invoice'} ID for booking ${booking?.bookingReference}. Skipping.`);
+        return;
+      }
+      const downloadUrl = isReceipt
+        ? this.generateSignedDownloadUrl(receipt.id, booking.id, 'RECEIPT')
+        : this.generateSignedDownloadUrl(invoice.id, booking.id, 'INVOICE');
+      const filename = isReceipt
+        ? `Receipt-${receipt.receiptNumber}.pdf`
+        : `Invoice-${booking.bookingReference}.pdf`;
       // If Partial payment: Add remaining balance & due date (7th & 8th parameters)
       if (isPartial) {
         let formattedDueDate = 'To be decided';
@@ -136,7 +157,7 @@ export class WhatsappService {
                   type: 'document',
                   document: {
                     link: downloadUrl,
-                    filename: `Invoice-${booking.bookingReference}.pdf`,
+                    filename: filename,
                   },
                 },
               ],

@@ -746,16 +746,18 @@ export class EmailService {
 
     const user = getSmtpUser();
     if (user) {
-      const attachments = payload.pdfBuffer
-        ? [
-            {
-              filename: `${payload.invoiceNumber}.pdf`,
-              content: payload.pdfBuffer,
-              contentType: 'application/pdf',
-            },
-          ]
-        : [];
+      const attachments = [];
 
+      // Invoice PDF
+      if (payload.pdfBuffer) {
+        attachments.push({
+          filename: `${payload.invoiceNumber}.pdf`,
+          content: payload.pdfBuffer,
+          contentType: 'application/pdf',
+        });
+      }
+
+      // Receipt PDF
       if (payload.receiptBuffer) {
         attachments.push({
           filename: `${payload.receiptNumber ?? 'Receipt'}.pdf`,
