@@ -86,7 +86,9 @@ export interface ExhibitionContractConfig {
     position?: 'right' | 'left';
     leftFit?: 'contain' | 'cover';
     rightFit?: 'contain' | 'cover';
+    showBorder?: boolean;
   };
+  accentColor?: string;
   website?: string;
   hallText?: string;
   bankDetails?: {
@@ -253,6 +255,8 @@ export interface Payment {
   createdAt: string;
   invoice?: Invoice | { id: string; invoiceNumber?: string; status?: string; grandTotal?: number | string };
   receipt?: ReceiptSummary | null;
+  razorpayMethod?: string | null;
+  // receipt?: { id: string; receiptNumber: number; createdAt?: string } | null;
   booking?: Booking;
 }
 
