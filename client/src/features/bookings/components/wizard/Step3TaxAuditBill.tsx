@@ -25,7 +25,6 @@ import {
   LayoutGrid,
   Eye,
   Download,
-  Printer,
   Loader2,
 } from 'lucide-react';
 
@@ -70,7 +69,6 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
   const [isContractModalOpen, setIsContractModalOpen] = useState(false);
   const [downloadingContract, setDownloadingContract] = useState(false);
-  const [printingContract, setPrintingContract] = useState(false);
   const [termsError, setTermsError] = useState(false);
   const [discountMode, setDiscountMode] = useState<'AMOUNT' | 'PERCENT'>('AMOUNT');
   const [discountValue, setDiscountValue] = useState<number>(0);
@@ -684,32 +682,9 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                       </Button>
                       <Button
                         type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={printingContract || downloadingContract}
-                        onClick={async () => {
-                          try {
-                            setPrintingContract(true);
-                            await bookingService.printPreviewContractFormPdf(previewPayload);
-                          } finally {
-                            setPrintingContract(false);
-                          }
-                        }}
-                        leftIcon={
-                          printingContract ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
-                          )
-                        }
-                      >
-                        {printingContract ? 'Printing...' : 'Print'}
-                      </Button>
-                      <Button
-                        type="button"
                         variant="primary"
                         size="sm"
-                        disabled={downloadingContract || printingContract}
+                        disabled={downloadingContract}
                         onClick={async () => {
                           try {
                             setDownloadingContract(true);

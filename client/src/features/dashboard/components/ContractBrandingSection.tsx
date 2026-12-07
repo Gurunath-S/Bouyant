@@ -1,7 +1,11 @@
 import React, { useState, useRef } from 'react';
 import { ExhibitionContractConfig } from '../../../types';
 import { uploadService } from '../../../services/upload/uploadService';
-import { formatContractHeaderDates } from '../../bookings/components/contractUtils';
+import {
+  DEFAULT_CONTRACT_ACCENT_COLOR,
+  formatContractHeaderDates,
+  normalizeContractAccentColor,
+} from '../../bookings/components/contractUtils';
 import {
   FileText,
   Upload,
@@ -77,6 +81,18 @@ export const ContractBrandingSection: React.FC<ContractBrandingSectionProps> = (
   const position = logos.position === 'left' ? 'left' : 'right';
   const leftFit = logos.leftFit === 'cover' ? 'cover' : 'contain';
   const rightFit = logos.rightFit === 'cover' ? 'cover' : 'contain';
+  const showLogoBorder = logos.showBorder !== false;
+  const accentColor = normalizeContractAccentColor(contractConfig.accentColor);
+  const logoBorderColor = accentColor === DEFAULT_CONTRACT_ACCENT_COLOR ? '#facc15' : accentColor;
+
+  const PRESET_ACCENT_COLORS = [
+    { label: 'Classic Yellow', value: '#eab308' },
+    { label: 'Royal Blue', value: '#09539b' },
+    { label: 'Crimson Red', value: '#b91c1c' },
+    { label: 'Emerald', value: '#059669' },
+    { label: 'Slate', value: '#334155' },
+    { label: 'Black', value: '#000000' },
+  ];
 
   const updateLogos = (patch: Partial<NonNullable<ExhibitionContractConfig['logos']>>) => {
     onChange({
@@ -152,7 +168,10 @@ export const ContractBrandingSection: React.FC<ContractBrandingSectionProps> = (
       ].map((slot, idx) => (
         <div
           key={idx}
-          className="w-20 h-[72px] border-2 border-[#facc15] bg-white flex items-center justify-center overflow-hidden p-1"
+          className={`w-20 h-[72px] bg-white flex items-center justify-center overflow-hidden p-1 ${
+            showLogoBorder ? 'border-2' : ''
+          }`}
+          style={showLogoBorder ? { borderColor: logoBorderColor } : undefined}
         >
           {slot.url ? (
             <img
@@ -224,7 +243,7 @@ export const ContractBrandingSection: React.FC<ContractBrandingSectionProps> = (
               </>
             )}
           </div>
-          <div className="h-[2.5px] w-full bg-[#eab308]" />
+          <div className="h-[2.5px] w-full" style={{ backgroundColor: accentColor }} />
           <p className="text-[9.5px] text-slate-700 leading-snug">
             We wish to participate in{' '}
             <strong className="text-black">
@@ -278,6 +297,68 @@ export const ContractBrandingSection: React.FC<ContractBrandingSectionProps> = (
           <ArrowLeftRight className="w-3.5 h-3.5 text-purple-600" />
           <span>Swap Logo 1 ↔ Logo 2</span>
         </button>
+      </div>
+
+      {/* Header Line Color & Logo Border Options */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-700">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            Header Divider Color:
+          </span>
+          <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 cursor-pointer">
+            <input
+              type="color"
+              disabled={disabled}
+              value={accentColor}
+              onChange={(e) => onChange({ ...contractConfig, accentColor: e.target.value })}
+              className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
+              title="Pick custom divider color"
+            />
+            <span className="text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-200 uppercase">
+              {accentColor}
+            </span>
+          </label>
+          <div className="flex items-center gap-1.5">
+            {PRESET_ACCENT_COLORS.map((preset) => (
+              <button
+                key={preset.value}
+                type="button"
+                disabled={disabled}
+                onClick={() => onChange({ ...contractConfig, accentColor: preset.value })}
+                title={preset.label}
+                className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
+                  accentColor === preset.value
+                    ? 'scale-110 ring-2 ring-purple-500 ring-offset-1 border-white'
+                    : 'border-slate-300 dark:border-slate-600 hover:scale-105'
+                }`}
+                style={{ backgroundColor: preset.value }}
+              />
+            ))}
+          </div>
+          {accentColor !== DEFAULT_CONTRACT_ACCENT_COLOR && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onChange({ ...contractConfig, accentColor: DEFAULT_CONTRACT_ACCENT_COLOR })}
+              className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 underline cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            disabled={disabled}
+            checked={showLogoBorder}
+            onChange={(e) => updateLogos({ showBorder: e.target.checked })}
+            className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
+          />
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            Show Border Line Around Logo Images
+          </span>
+        </label>
       </div>
 
       {uploadError && (
@@ -334,7 +415,12 @@ export const ContractBrandingSection: React.FC<ContractBrandingSectionProps> = (
             </div>
 
             <div className="flex items-center gap-3">
-              <div className="w-20 h-[72px] shrink-0 border-2 border-[#facc15] bg-white rounded flex items-center justify-center overflow-hidden p-1">
+              <div
+                className={`w-20 h-[72px] shrink-0 bg-white rounded flex items-center justify-center overflow-hidden p-1 ${
+                  showLogoBorder ? 'border-2' : 'border border-dashed border-slate-300 dark:border-slate-600'
+                }`}
+                style={showLogoBorder ? { borderColor: logoBorderColor } : undefined}
+              >
                 {item.url ? (
                   <img
                     src={item.url}

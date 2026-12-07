@@ -656,9 +656,6 @@ export const AdminExhibitionBuilderPage: React.FC = () => {
   };
   const durationDays = calculateDurationDays();
 
-  // Derived Usable Area
-  const _totalUsableArea = hallConfig.widthFt * hallConfig.heightFt;
-
   const [_zoomLevel, _setZoomLevel] = useState<number>(100);
 
   // Crash Recovery & Auto-Save

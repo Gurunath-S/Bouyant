@@ -11,6 +11,9 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
   showPage2 = true,
 }) => {
   const terms = buildContractTerms(data.exhibition.startDate, data.exhibition.bookingEndDate);
+  const accentColor = data.exhibition.accentColor || '#eab308';
+  const showLogoBorder = data.exhibition.showLogoBorder !== false;
+  const logoBorderColor = accentColor === '#eab308' ? '#facc15' : accentColor;
 
   const logoBoxes = (
     <div className="flex items-stretch gap-2 shrink-0">
@@ -20,7 +23,10 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
       ].map((slot, idx) => (
         <div
           key={idx}
-          className="w-[104px] h-[94px] border-2 border-[#facc15] bg-white flex items-center justify-center overflow-hidden p-1"
+          className={`w-[104px] h-[94px] bg-white flex items-center justify-center overflow-hidden p-1 ${
+            showLogoBorder ? 'border-2' : ''
+          }`}
+          style={showLogoBorder ? { borderColor: logoBorderColor } : undefined}
         >
           {slot.url ? (
             <img
@@ -74,8 +80,8 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
             )}
           </div>
 
-          {/* Thick Yellow Horizontal Rule */}
-          <div className="h-[3px] w-full bg-[#eab308]" />
+          {/* Header Accent Horizontal Rule */}
+          <div className="h-[3px] w-full" style={{ backgroundColor: accentColor }} />
 
           {/* Declaration */}
           <p className="text-[10.5px] leading-[1.35] text-black pt-0.5">
