@@ -450,9 +450,19 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                             </span>
                           </div>
                           <div>
-                            <span className="text-slate-400 block text-[10px]">Paid Date / Time:</span>
+                            <span className="text-slate-400 block text-[10px]">
+                              {(p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')) && p.chequeDate && !p.paidAt
+                                ? 'Cheque Date:'
+                                : 'Paid Date / Time:'}
+                            </span>
                             <span className="font-medium text-slate-700 dark:text-slate-300 block">
-                              {p.paidAt ? formatDisplayDateTime(p.paidAt) : (p.createdAt ? formatDisplayDateTime(p.createdAt) : '-')}
+                              {(p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')) && p.chequeDate && !p.paidAt
+                                ? formatDisplayDate(p.chequeDate)
+                                : p.paidAt
+                                ? formatDisplayDateTime(p.paidAt)
+                                : p.createdAt
+                                ? formatDisplayDateTime(p.createdAt)
+                                : '-'}
                             </span>
                           </div>
                         </div>

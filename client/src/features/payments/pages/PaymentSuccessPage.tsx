@@ -56,7 +56,10 @@ export const PaymentSuccessPage: React.FC = () => {
           setBooking(data);
 
           // Only burst celebratory confetti if payment is already confirmed or completed
-          const isChequePending = data?.payments?.[0]?.paymentMode === 'CHEQUE' && data?.payments?.[0]?.status === 'PENDING';
+          const latestPmt = data?.payments?.length ? data.payments[data.payments.length - 1] : null;
+          const isChequePending =
+            data?.status === 'PENDING_CHEQUE_VERIFICATION' ||
+            (latestPmt?.paymentMode === 'CHEQUE' && latestPmt?.status === 'PENDING');
           if (!isChequePending) {
             try {
               confetti({
@@ -325,7 +328,7 @@ export const PaymentSuccessPage: React.FC = () => {
               </div>
 
               {/* 👇 CHEQUE DETAILS CARD (Only visible when payment is Cheque) */}
-              {isCheque && (latestPayment?.chequeNumber || latestPayment?.bankName) && (
+              {isCheque && (latestPayment?.chequeNumber || latestPayment?.chequeDate || latestPayment?.bankName) && (
                 <div className="p-3.5 bg-purple-50/80 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/70 rounded-2xl space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5 text-xs">
