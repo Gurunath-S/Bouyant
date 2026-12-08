@@ -9,6 +9,7 @@ import { EmailService } from '../../services/email.service.js';
 import { RegisterInput, LoginInput } from './auth.schemas.js';
 import { DEFAULT_ROLE_PAGE_ACCESS } from '../../config/permissions.js';
 import { resolveClientOrigin } from '../../utils/urlHelper.js';
+import { isPendingPaymentPasswordHash } from '../../utils/initialCredentials.js';
 
 const FORGOT_PASSWORD_EMAIL_COOLDOWN_MS = 60 * 1000; // 60 seconds per email
 const forgotPasswordEmailTimestamps = new Map<string, number>();
@@ -249,6 +250,10 @@ export class AuthService {
     // 👇 ADD THIS: Check if account is deleted (soft-deleted) BEFORE password check
     if ((user as any).isDeleted === true) {
       throw ApiError.unauthorized('Your account does not exist. Please contact the administrator for assistance.');
+    }
+
+    if (isPendingPaymentPasswordHash(user.passwordHash)) {
+      throw ApiError.unauthorized('Invalid username/email or password.');
     }
 
     const isPasswordValid = await bcrypt.compare(input.password, user.passwordHash);

@@ -5,11 +5,14 @@ import { GstValidationProvider } from './providers/gstValidation.provider.js';
 import { CreateCompanyInput, UpdateCompanyInput } from './companies.schemas.js';
 import { GST_STATE_CODES } from './utils/gstUtils.js';
 import crypto from 'crypto';
-import bcrypt from 'bcryptjs';
 import { env } from '../../config/env.js';
 import { EmailService, type EmailDeliveryResult } from '../../services/email.service.js';
 import { generateTokens, TokenPayload } from '../../utils/jwt.js';
 import { normalizePagination } from '../../utils/pagination.js';
+import {
+  createPendingPaymentPasswordSentinel,
+  generateSecureInitialPassword,
+} from '../../utils/initialCredentials.js';
 
 function normalizeCountry(country?: string | null): string {
   if (!country) return 'India';
@@ -340,30 +343,7 @@ export class CompaniesService {
    * while excluding ambiguous visual characters (0, O, 1, l, I).
    */
   static generateSecureInitialPassword(length = 12): string {
-    const uppercase = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // excludes I, O
-    const lowercase = 'abcdefghijkmnopqrstuvwxyz'; // excludes l
-    const numbers = '23456789'; // excludes 0, 1
-    const symbols = '!@#$%&*';
-    const all = uppercase + lowercase + numbers + symbols;
-
-    const chars = [
-      uppercase[crypto.randomInt(0, uppercase.length)],
-      lowercase[crypto.randomInt(0, lowercase.length)],
-      numbers[crypto.randomInt(0, numbers.length)],
-      symbols[crypto.randomInt(0, symbols.length)],
-    ];
-
-    for (let i = chars.length; i < length; i++) {
-      chars.push(all[crypto.randomInt(0, all.length)]);
-    }
-
-    // Cryptographic Fisher-Yates shuffle
-    for (let i = chars.length - 1; i > 0; i--) {
-      const j = crypto.randomInt(0, i + 1);
-      [chars[i], chars[j]] = [chars[j], chars[i]];
-    }
-
-    return chars.join('');
+    return generateSecureInitialPassword(length);
   }
 
   static async createCompany(
@@ -684,7 +664,7 @@ export class CompaniesService {
 
           // User handling:
           let user = authenticatedUser;
-          let temporaryPassword: string | null = null;
+          let isNewClientUser = false;
 
           if (user) {
             // Authenticated acting user:
@@ -700,9 +680,10 @@ export class CompaniesService {
               });
             }
           } else {
-            // New user registration
-            temporaryPassword = CompaniesService.generateSecureInitialPassword(12);
-            const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+            // New guest user registration: defer initial password generation & credential email
+            // until their first payment succeeds (prevents sending login credentials on failed/abandoned payments).
+            isNewClientUser = true;
+            const passwordHash = createPendingPaymentPasswordSentinel();
 
             user = await tx.user.create({
               data: {
@@ -763,7 +744,7 @@ export class CompaniesService {
               username: user?.username || requestedUsername,
             },
             user,
-            temporaryPassword,
+            isNewClientUser,
             targetExpo,
           };
         });
@@ -779,26 +760,10 @@ export class CompaniesService {
           customRecipients: result.targetExpo?.notificationEmails,
         }).catch((e) => console.error('Admin registration email alert error:', e));
 
-        // Dispatch initial account credentials email to the newly registered exhibitor
-        let emailDelivery: EmailDeliveryResult = { status: 'SKIPPED', error: 'NOT_APPLICABLE' };
-        if (result.temporaryPassword && result.user?.email) {
-          try {
-            emailDelivery = await EmailService.sendAccountCredentialsEmail({
-              toEmail: result.user.email,
-              toName: input.contactPerson.trim(),
-              companyName: result.company.name,
-              username: result.user.username || result.user.email,
-              temporaryPassword: result.temporaryPassword,
-            });
-          } catch (e: any) {
-            console.error('Exhibitor credentials email dispatch error:', e?.message || e);
-            emailDelivery = {
-              status: 'FAILED',
-              attempts: 3,
-              error: e?.message || 'SMTP_DELIVERY_FAILED',
-            };
-          }
-        }
+        // Initial account credentials email is intentionally deferred until payment succeeds.
+        const emailDelivery: EmailDeliveryResult = result.isNewClientUser
+          ? { status: 'SKIPPED', error: 'DEFERRED_UNTIL_PAYMENT' }
+          : { status: 'SKIPPED', error: 'NOT_APPLICABLE' };
 
         const tokens = result.user
           ? generateTokens({
@@ -813,7 +778,7 @@ export class CompaniesService {
           company: result.company,
           user: result.user,
           tokens,
-          temporaryPassword: result.temporaryPassword,
+          temporaryPassword: null,
           isExistingUser: Boolean(isActingUser && authenticatedUser),
           isGuestBooking: !result.user,
           emailDelivery,

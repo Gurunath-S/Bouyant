@@ -1,5 +1,5 @@
 import { prisma } from '../config/db.js';
-import { EmailService } from './email.service.js';
+import { EmailService, type AccountCredentialsEmailPayload } from './email.service.js';
 import { InvoicePdfService } from './InvoicePdfService.js';
 import { WhatsappService } from './whatsapp.service.js'; 
 import { Prisma } from '@prisma/client';
@@ -18,6 +18,7 @@ static async sendPaymentEmails(emailData: {
   isInitialPayment?: boolean;
   isRejectedCheque?:boolean
   rejectionReason?:string
+  initialCredentials?: AccountCredentialsEmailPayload | null;
 }): Promise<void> {
   const {
     booking,
@@ -29,7 +30,8 @@ static async sendPaymentEmails(emailData: {
     newPaidAmount,
     isInitialPayment = true,
     isRejectedCheque=false,
-    rejectionReason
+    rejectionReason,
+    initialCredentials = null,
   } = emailData;
 
   setImmediate(async () => {
@@ -205,6 +207,17 @@ static async sendPaymentEmails(emailData: {
           'Customer email skipped: no email address found.',
           booking.bookingReference
         );
+      }
+
+      if (initialCredentials && !isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS') {
+        try {
+          await EmailService.sendAccountCredentialsEmail(initialCredentials);
+        } catch (credErr: any) {
+          console.error(
+            'Initial account credentials email dispatch failed:',
+            credErr?.message || credErr
+          );
+        }
       }
 
       // 5. Find admin notification email addresses

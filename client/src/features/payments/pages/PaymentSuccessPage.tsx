@@ -450,13 +450,17 @@ export const PaymentSuccessPage: React.FC = () => {
               {!isAuthenticated && (
                 <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-3 border border-slate-200/70 dark:border-slate-700/60 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-slate-700 dark:text-slate-300">Exhibitor Credentials Sent:</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-300">
+                      {isPendingCheque ? 'Exhibitor Portal Access:' : 'Exhibitor Credentials Sent:'}
+                    </span>
                     <span className="font-mono text-slate-900 dark:text-slate-100 font-semibold truncate max-w-[190px]">
                       {userEmail}
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
-                    Login details have been emailed. Log in to view your dashboard or track stall setup.
+                    {isPendingCheque
+                      ? 'Login credentials will be emailed once your cheque payment is verified and cleared.'
+                      : 'Login details have been emailed. Log in to view your dashboard or track stall setup.'}
                   </p>
                 </div>
               )}

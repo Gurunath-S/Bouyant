@@ -14,6 +14,7 @@ import { formatDateDMY } from '../../utils/dateHelper.js';
 import { extractRazorpayPaymentDetails } from '../../utils/razorpayDetails.js';
 import { canStaffAccessBooking } from '../../config/permissions.js';
 import { generateNextInvoiceNumber } from '../../utils/invoiceNumber.js';
+import { claimPendingInitialCredentials } from '../../utils/initialCredentials.js';
 export class BookingsService {
   /**
    * CREATE BOOKING WITH STRICT CONCURRENCY & AUTHORITATIVE SERVER PRICING
@@ -542,6 +543,8 @@ export class BookingsService {
         }
 
         // Step F: Return the saved booking and payment details
+        const initialCredentials = await claimPendingInitialCredentials(tx, updatedBooking);
+
         return {
           ...updatedBooking,
 
@@ -575,6 +578,7 @@ export class BookingsService {
 
             // Whether this is the first payment
             isInitialPayment: true,
+            initialCredentials,
           },
         };
       },

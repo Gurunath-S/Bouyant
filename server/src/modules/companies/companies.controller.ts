@@ -28,7 +28,10 @@ export class CompaniesController {
     });
 
     const isDeliveryFailed = company.emailDelivery?.status === 'FAILED';
-    const isDeliverySkipped = company.emailDelivery?.status === 'SKIPPED';
+    const isDeliverySkipped =
+      company.emailDelivery?.status === 'SKIPPED' &&
+      company.emailDelivery?.error !== 'DEFERRED_UNTIL_PAYMENT' &&
+      company.emailDelivery?.error !== 'NOT_APPLICABLE';
 
     let message = 'Company profile created successfully.';
     if (isDeliveryFailed) {
