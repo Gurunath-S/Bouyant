@@ -18,6 +18,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { TablePagination } from '../../../components/ui/TablePagination';
 import { formatDisplayDate } from '../../../utils/date';
 import { buildChangedUserUpdatePayload } from '../utils/userEditUtils';
+import { CredentialNotificationCheckbox } from '../components/CredentialNotificationCheckbox';
 import {
   Users,
   UserPlus,
@@ -2519,19 +2520,6 @@ export const SuperAdminUsersPage: React.FC = () => {
                     <p className="text-[10px] text-slate-400">
                       Minimum 8 characters. Uncheck above to keep the existing password unchanged.
                     </p>
-                    {editPassword && (
-                      <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
-                        <input
-                          type="checkbox"
-                          checked={editSendNotificationEmail}
-                          onChange={(e) => setEditSendNotificationEmail(e.target.checked)}
-                          className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500"
-                        />
-                        <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                          Send password update notification email to user
-                        </span>
-                      </label>
-                    )}
                   </>
                 ) : (
                   <p className="text-[10px] text-slate-400">
@@ -2539,6 +2527,17 @@ export const SuperAdminUsersPage: React.FC = () => {
                   </p>
                 )}
               </div>
+
+              <CredentialNotificationCheckbox
+                checked={editSendNotificationEmail}
+                onChange={setEditSendNotificationEmail}
+                usernameChanged={Boolean(
+                  (editForm.username || '').trim() &&
+                    (editForm.username || '').trim() !== (editUser?.username || '').trim()
+                )}
+                passwordChanged={Boolean(changeEditPassword && editPassword.trim())}
+                email={editForm.email || editUser?.email}
+              />
             </div>
 
             {/* RIGHT COLUMN: Page Permissions (only for Admin/Staff, not for Client) */}

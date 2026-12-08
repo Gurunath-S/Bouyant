@@ -530,6 +530,11 @@ export const AdminPaymentsPage: React.FC = () => {
                                 <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5" title="Gateway Transaction ID">
                                   Txn: <strong className="text-slate-700 dark:text-slate-300 font-semibold">{p.transactionId || p.razorpayPaymentId}</strong>
                                 </span>
+                              ) : (p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')) ? (
+                                <span className="font-mono text-[10px] text-purple-600 dark:text-purple-400 block mt-0.5 font-semibold" title="Cheque Details">
+                                  {p.chequeNumber ? `Cheque #${p.chequeNumber}` : 'Cheque Deposit'}
+                                  {p.chequeDate ? ` • ${formatDisplayDate(p.chequeDate)}` : ''}
+                                </span>
                               ) : p.status === 'PENDING' ? (
                                 <span className="text-[10px] text-amber-600 dark:text-amber-400 block mt-0.5 font-medium italic" title="Customer opened checkout but has not completed payment yet">
                                   Txn: Pending Checkout

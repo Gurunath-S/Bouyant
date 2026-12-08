@@ -822,15 +822,20 @@ export class UsersService {
       }
     }
 
-    if (passwordHash && input.sendNotificationEmail !== false) {
-      // Dispatch password notification asynchronously so user update returns immediately without blocking on SMTP round-trips
+    const usernameChanged = input.username !== undefined && Boolean(username) && username !== user.username;
+    const passwordChanged = Boolean(passwordHash);
+
+    if ((passwordChanged || usernameChanged) && input.sendNotificationEmail !== false) {
+      // Dispatch credential notification asynchronously so user update returns immediately without blocking on SMTP round-trips
       EmailService.sendAdminPasswordResetNotificationEmail({
         toEmail: email,
         toName: input.name ? input.name.trim() : user.name,
         username: username || undefined,
-        password: input.password!.trim(),
+        password: passwordChanged ? input.password!.trim() : undefined,
+        usernameUpdated: usernameChanged,
+        passwordUpdated: passwordChanged,
       }).catch((emailErr) => {
-        console.warn(`Failed to dispatch password notification email to ${email}:`, emailErr);
+        console.warn(`Failed to dispatch credential notification email to ${email}:`, emailErr);
       });
     }
 
@@ -890,6 +895,7 @@ export class UsersService {
     }
 
     let finalUsername = user.username;
+    let usernameChanged = false;
     if (newUsername !== undefined && newUsername !== null) {
       const cleanUsername = newUsername.trim();
       if (cleanUsername && cleanUsername !== user.username) {
@@ -907,6 +913,7 @@ export class UsersService {
           data: { username: cleanUsername },
         });
         finalUsername = cleanUsername;
+        usernameChanged = true;
       }
     }
 
@@ -940,6 +947,9 @@ export class UsersService {
         toEmail: user.email,
         toName: user.name,
         username: finalUsername || undefined,
+        password: newPassword,
+        usernameUpdated: usernameChanged,
+        passwordUpdated: true,
       }).catch((emailErr) => {
         console.warn(`Failed to dispatch password reset notification email to ${user.email}:`, emailErr);
       });

@@ -829,7 +829,8 @@ export const CanvasPropertyInspector: React.FC<CanvasPropertyInspectorProps> = (
                 <div className="flex gap-2">
                   <input
                     type="number"
-                    step="1000"
+                    step="any"
+                    min="1"
                     placeholder="e.g. 60000"
                     id="bulk-price-input"
                     onWheel={(e) => e.currentTarget.blur()}
@@ -839,8 +840,11 @@ export const CanvasPropertyInspector: React.FC<CanvasPropertyInspectorProps> = (
                     onClick={() => {
                       const el = document.getElementById('bulk-price-input') as HTMLInputElement;
                       if (el && el.value) {
-                        onBulkUpdateStalls({ price: Number(el.value) });
-                        el.value = '';
+                        const parsed = Number(el.value);
+                        if (!isNaN(parsed) && parsed > 0) {
+                          onBulkUpdateStalls({ price: parsed });
+                          el.value = '';
+                        }
                       }
                     }}
                     className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
@@ -1176,8 +1180,8 @@ export const CanvasPropertyInspector: React.FC<CanvasPropertyInspectorProps> = (
               <span className="absolute left-3 top-2 text-sm font-bold text-slate-400">₹</span>
               <InspectorNumericInput
                 disabled={readOnly || isBooked}
-                step="1000"
-                min={0}
+                step="any"
+                min={1}
                 value={stall.price}
                 onChange={(p) => onUpdateStall(stall.id, { price: p })}
                 className={`w-full pl-8 pr-3 py-2 text-sm border rounded-lg font-mono font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${

@@ -214,6 +214,8 @@ export interface AdminPasswordResetNotificationPayload {
   toName: string;
   username?: string;
   password?: string;
+  usernameUpdated?: boolean;
+  passwordUpdated?: boolean;
 }
 
 export interface EmailDeliveryResult {
@@ -1040,14 +1042,33 @@ export class EmailService {
   static async sendAdminPasswordResetNotificationEmail(
     payload: AdminPasswordResetNotificationPayload
   ): Promise<EmailDeliveryResult> {
-    console.log(`✉️ [EMAIL SERVICE] Dispatching admin password update notification email to: ${payload.toEmail}`);
+    console.log(`✉️ [EMAIL SERVICE] Dispatching admin credential update notification email to: ${payload.toEmail}`);
 
     const safeToName = escapeHtml(payload.toName);
     const safeToEmail = escapeHtml(payload.toEmail);
     const safeUsername = payload.username ? escapeHtml(payload.username) : safeToEmail;
     const safePassword = payload.password ? escapeHtml(payload.password) : null;
+    const isPasswordUpdated = payload.passwordUpdated ?? Boolean(payload.password);
+    const isUsernameUpdated = Boolean(payload.usernameUpdated);
     const loginUrl = `${resolveClientOrigin()}/login`;
     const safeLoginUrl = escapeHtml(loginUrl);
+
+    let headerTitle = 'Account Password Reset 🔑';
+    let introText =
+      'Your account password has been updated by an administrator. Please log in to the Buoyant Media portal using the credentials provided below:';
+    let emailSubject = 'Your Buoyant Media Account Password Has Been Updated';
+
+    if (isUsernameUpdated && isPasswordUpdated) {
+      headerTitle = 'Login Credentials Updated 🔑';
+      introText =
+        'Your account username and password have been updated by an administrator. Please log in to the Buoyant Media portal using the updated credentials provided below:';
+      emailSubject = 'Your Buoyant Media Account Username & Password Have Been Updated';
+    } else if (isUsernameUpdated && !isPasswordUpdated) {
+      headerTitle = 'Account Username Updated 👤';
+      introText =
+        'Your account username has been updated by an administrator. Please log in to the Buoyant Media portal using your updated username below:';
+      emailSubject = 'Your Buoyant Media Account Username Has Been Updated';
+    }
 
     const user = getSmtpUser();
     if (!user) {
@@ -1076,7 +1097,7 @@ export class EmailService {
         <body style="margin:0; padding:0; background:#f4f6f9; font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color:#334155;">
           <div style="max-width:580px; margin:20px auto; background:#ffffff; border-radius:16px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(0,0,0,0.05);">
             <div class="mobile-header" style="background:#012970; padding:28px 32px; color:#ffffff;">
-              <h1 style="margin:0; font-size:22px; font-weight:800; letter-spacing:-0.5px;">Account Password Reset 🔑</h1>
+              <h1 style="margin:0; font-size:22px; font-weight:800; letter-spacing:-0.5px;">${headerTitle}</h1>
               <p style="margin:6px 0 0; color:#93c5fd; font-size:14px; font-weight:500;">Buoyant Media Portal Login Credentials</p>
             </div>
 
@@ -1085,7 +1106,7 @@ export class EmailService {
                 Dear <strong>${safeToName}</strong>,
               </p>
               <p style="font-size:14px; line-height:1.6; color:#475569; margin:0 0 20px;">
-                Your account password has been updated by an administrator. Please log in to the Buoyant Media portal using the credentials provided below:
+                ${introText}
               </p>
 
               <!-- CREDENTIALS BOX -->
@@ -1094,7 +1115,7 @@ export class EmailService {
 
                 <table class="mobile-table" width="100%" cellpadding="6" cellspacing="0" style="font-size:13px; margin-bottom:12px; border-collapse:collapse;">
                   <tr>
-                    <td style="color:#475569; font-weight:500; width:40%;">Account Username:</td>
+                    <td style="color:#475569; font-weight:500; width:40%;">${isUsernameUpdated ? 'Updated Username:' : 'Account Username:'}</td>
                     <td style="color:#0f172a; font-weight:700;">${safeUsername}</td>
                   </tr>
                   <tr>
@@ -1103,10 +1124,15 @@ export class EmailService {
                   </tr>
                   ${safePassword ? `
                   <tr>
-                    <td style="color:#475569; font-weight:500; width:40%;">New Password:</td>
+                    <td style="color:#475569; font-weight:500; width:40%;">${isPasswordUpdated ? 'Updated Password:' : 'New Password:'}</td>
                     <td style="color:#0f172a; font-family:Consolas, Monaco, monospace; font-size:14px; font-weight:700; background:#ffffff; padding:6px 12px; border-radius:6px; border:1px solid #cbd5e1; display:inline-block;">${safePassword}</td>
                   </tr>
-                  ` : ''}
+                  ` : `
+                  <tr>
+                    <td style="color:#475569; font-weight:500; width:40%;">Password:</td>
+                    <td style="color:#64748b; font-style:italic;">Unchanged (use your existing password)</td>
+                  </tr>
+                  `}
                 </table>
 
                 <div style="text-align:center; margin-top:20px;">
@@ -1138,7 +1164,7 @@ export class EmailService {
         const info = await currentTransporter.sendMail({
           from: `"Buoyant Media Security" <${user}>`,
           to: payload.toEmail,
-          subject: 'Your Buoyant Media Account Password Has Been Updated',
+          subject: emailSubject,
           html,
         });
 

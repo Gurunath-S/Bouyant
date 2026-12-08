@@ -12,6 +12,7 @@ import { PaymentNotificationService } from '../../services/paymentNotification.s
 import { formatDateDMY } from '../../utils/dateHelper.js';
 import { BookingsService } from '../bookings/bookings.service.js';
 import { extractRazorpayPaymentDetails } from '../../utils/razorpayDetails.js';
+import { claimPendingInitialCredentials } from '../../utils/initialCredentials.js';
 export class PaymentsService {
 
 
@@ -681,6 +682,8 @@ export class PaymentsService {
         const invoice = bookingIsFullyPaid
           ? await BookingsService.createInvoice(tx, booking, finalPaymentRecord, grandTotal)
           : null;
+
+        const initialCredentials = await claimPendingInitialCredentials(tx, booking);
         try {
           await updateBookingPaymentReminder(
             tx,
@@ -755,6 +758,7 @@ export class PaymentsService {
             isInitialPayment: booking.paymentStatus === 'UNPAID',
             invoice: invoice,
             receipt,
+            initialCredentials,
           },
         };
       },
@@ -775,6 +779,7 @@ export class PaymentsService {
         finalBalance,
         newPaidAmount,
         isInitialPayment,
+        initialCredentials,
       } = result.emailData;
 
       void PaymentNotificationService.sendPaymentEmails({
@@ -786,6 +791,7 @@ export class PaymentsService {
         finalBalance,
         newPaidAmount,
         isInitialPayment,
+        initialCredentials,
       });
     }
 
@@ -1594,6 +1600,8 @@ export class PaymentsService {
           updatedBooking.balanceAmount
         );
 
+        const initialCredentials = await claimPendingInitialCredentials(tx, updatedBooking);
+
         return {
           payment,
           booking: updatedBooking,
@@ -1617,6 +1625,7 @@ export class PaymentsService {
 
             // Check the booking's payment status before this transaction
             isInitialPayment: false,
+            initialCredentials,
           },
         };
       },
@@ -1897,6 +1906,8 @@ export class PaymentsService {
           });
         }
 
+        const initialCredentials = await claimPendingInitialCredentials(tx, confirmedBooking);
+
         return {
           isApproval: true,
           payment: successPayment,
@@ -1913,6 +1924,7 @@ export class PaymentsService {
             finalBalance: new Prisma.Decimal(newBalanceAmount),
             newPaidAmount: new Prisma.Decimal(newPaidAmount),
             isInitialPayment: currentPaidInPaise === 0,
+            initialCredentials,
           },
         };
       },

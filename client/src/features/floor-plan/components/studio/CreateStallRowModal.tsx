@@ -538,8 +538,8 @@ export const CreateStallRowModal: React.FC<CreateStallRowModalProps> = ({
                 <span className="absolute left-2.5 top-2 text-xs font-bold text-slate-400">₹</span>
                 <input
                   type="number"
-                  step="1000"
-                  min="0"
+                  step="any"
+                  min="1"
                   value={price}
                   onChange={(e) => setPrice(Math.max(0, Number(e.target.value)))}
                   onWheel={(e) => e.currentTarget.blur()}
