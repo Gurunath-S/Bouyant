@@ -442,8 +442,8 @@ const handleDepthChange = (valStr: string) => {
                 <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">₹</span>
                 <input
                   type="number"
-                  step="500"
-                  min="0"
+                  step="any"
+                  min="1"
                   value={price}
                   onChange={(e) => setPrice(Number(e.target.value))}
                   onWheel={(e) => e.currentTarget.blur()}
