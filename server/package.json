@@ -9,14 +9,7 @@
     "start": "node dist/src/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "seed": "tsx prisma/seed.ts",
-    "seed:clean": "tsx prisma/clean_seed.ts",
-    "seed:users": "tsx prisma/seed_users.ts",
-    "clear": "tsx prisma/clear_db.ts",
     "backup": "bash ../scripts/backup.sh"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.10.0",
