@@ -91,6 +91,9 @@ export function buildChangedUserUpdatePayload(
   const cleanPassword = edited.password?.trim() || '';
   if (cleanPassword) {
     payload.password = cleanPassword;
+  }
+
+  if (cleanPassword || payload.username !== undefined) {
     payload.sendNotificationEmail = edited.sendNotificationEmail;
   }
 
