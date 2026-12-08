@@ -9,6 +9,7 @@
     "start": "node dist/src/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "create:superadmin": "tsx prisma/create_superadmin.ts",
     "backup": "bash ../scripts/backup.sh"
   },
   "dependencies": {
