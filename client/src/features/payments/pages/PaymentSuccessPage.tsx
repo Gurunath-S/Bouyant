@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import confetti from 'canvas-confetti';
 import { bookingService } from '../../../services/bookings/bookingService';
 import { useFloorPlanStore } from '../../../stores/floorPlanStore';
@@ -39,7 +39,33 @@ import {
 export const PaymentSuccessPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, isAuthenticated } = useAuthStore();
+
+  const isPrivilegedUser = Boolean(
+    user && ['ADMIN', 'SUPERADMIN', 'STAFF'].includes(user.role)
+  );
+  const rawFrom = (location.state as any)?.from || searchParams.get('from');
+  const safeFrom =
+    typeof rawFrom === 'string' && rawFrom.startsWith('/') && !rawFrom.startsWith('//')
+      ? rawFrom
+      : null;
+  const returnUrl = isPrivilegedUser
+    ? safeFrom || '/workspace/events/register'
+    : getDashboardUrl(user?.role);
+  const rawFromLabel = ((location.state as any)?.fromLabel as string | undefined)
+    ?.replace(/^Back to\s+/i, '')
+    .trim();
+  const returnLabel = !isPrivilegedUser
+    ? 'Dashboard'
+    : rawFromLabel ||
+      (returnUrl.includes('register')
+        ? 'Event Registration Hub'
+        : returnUrl.includes('companies')
+        ? 'Exhibitors Directory'
+        : returnUrl.includes('events')
+        ? 'Manage Exhibitions'
+        : 'Event Registration Hub');
 
   const bookingId = searchParams.get('bookingId');
   const [booking, setBooking] = useState<any | null>(null);
@@ -269,13 +295,13 @@ export const PaymentSuccessPage: React.FC = () => {
               type="button"
               onClick={() => {
                 if (isAuthenticated) {
-                  navigate(getDashboardUrl(user?.role));
+                  navigate(returnUrl);
                 } else {
                   navigate('/');
                 }
               }}
               className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full z-20 cursor-pointer"
-              title={isAuthenticated ? 'Close & Return to Dashboard' : 'Close Receipt'}
+              title={isAuthenticated ? `Close & Return to ${returnLabel}` : 'Close Receipt'}
               aria-label="Close"
             >
               <X className="w-5 h-5" />
@@ -533,10 +559,10 @@ export const PaymentSuccessPage: React.FC = () => {
                         : 'bg-emerald-600 hover:bg-emerald-700'
                     }`}
                     onClick={() => {
-                      navigate(getDashboardUrl(user?.role));
+                      navigate(returnUrl);
                     }}
                   >
-                    Done — Back to Dashboard
+                    Done — Back to {returnLabel}
                   </Button>
                 ) : (
                   <>

@@ -662,6 +662,18 @@ export const BookingWizardPage: React.FC = () => {
     }
   };
 
+  const navigateToBookingSuccess = (targetBookingId: string) => {
+    const params = new URLSearchParams({ bookingId: targetBookingId });
+    if (fromReferrer && fromReferrer.startsWith('/') && !fromReferrer.startsWith('//')) {
+      params.set('from', fromReferrer);
+    }
+    navigate(`/booking/success?${params.toString()}`, {
+      state: fromReferrer
+        ? { from: fromReferrer, fromLabel: fromReferrerLabel }
+        : undefined,
+    });
+  };
+
   // Step 3 -> Step 4
   const handleProceedToPayment = async (payload: CreateBookingPayload) => {
     if (selectedStallIds.length === 0 || !selectedCompany) return;
@@ -729,7 +741,7 @@ export const BookingWizardPage: React.FC = () => {
         setCreatedBooking(realBooking as Booking);
         setPaymentStatusState('SUCCESS');
         clearStallSelection();
-         navigate(`/booking/success?bookingId=${bookingId}`);
+        navigateToBookingSuccess(bookingId);
         // setCurrentStep(5);
         return;
       }
@@ -852,7 +864,7 @@ export const BookingWizardPage: React.FC = () => {
           setIsGatewayActive(false);
 
           // Preserve authenticated user session (CLIENT, STAFF, ADMIN, SUPERADMIN) after successful payment
-          navigate(`/booking/success?bookingId=${booking.id}`);
+          navigateToBookingSuccess(booking.id);
         } catch (err: any) {
           setIsGatewayActive(false);
           setPaymentStatusState('FAILED');
