@@ -72,7 +72,7 @@ export const HomePage: React.FC = () => {
     return activeUpcoming[0] || exhibitions[0] || null;
   }, [exhibitions]);
 
-  if (loading || !featuredEvent) {
+     if (loading) {
     return (
       <div className="min-h-screen bg-white dark:bg-slate-950 text-[#121B3D] dark:text-slate-100 font-sans flex flex-col justify-between">
         <PublicNavbar />
@@ -86,6 +86,7 @@ export const HomePage: React.FC = () => {
       </div>
     );
   }
+
 
   return (
     <div className="min-h-screen bg-white dark:bg-slate-950 text-[#121B3D] dark:text-slate-100 font-sans flex flex-col justify-between selection:bg-[#0E8074] selection:text-white">
@@ -112,7 +113,7 @@ export const HomePage: React.FC = () => {
         {/* ========================================================================= */}
         {/* 1. HERO SECTION — SOFT BLUE BACKDROP WITH DOT MATRIX */}
         {/* ========================================================================= */}
-        <section id="home" className="bg-[#F4F8FD] dark:bg-slate-900/90 py-12 sm:py-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden border-b border-[#E6EAF0] dark:border-slate-800">
+        {featuredEvent? (<section id="home" className="bg-[#F4F8FD] dark:bg-slate-900/90 py-12 sm:py-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden border-b border-[#E6EAF0] dark:border-slate-800">
           {/* Architectural Dot Grid Pattern */}
           <div
             className="absolute inset-0 opacity-[0.35] dark:opacity-[0.15] pointer-events-none"
@@ -197,7 +198,50 @@ export const HomePage: React.FC = () => {
               </div>
             </div>
           </div>
+        </section>):(
+         
+        <section id="home" className="bg-[#F4F8FD] dark:bg-slate-900/90 py-12 sm:py-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden border-b border-[#E6EAF0] dark:border-slate-800">
+          {/* Architectural Dot Grid Pattern */}
+          <div
+            className="absolute inset-0 opacity-[0.35] dark:opacity-[0.15] pointer-events-none"
+            style={{
+              backgroundImage: 'radial-gradient(#1E3FA0 1.2px, transparent 1.2px)',
+              backgroundSize: '28px 28px',
+            }}
+          />
+
+          <div className="max-w-7xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center relative z-10">
+            {/* Left Side: Small Text */}
+            <div className="lg:col-span-6 space-y-4 text-center lg:text-left">
+              <span className="inline-block px-3.5 py-1 bg-[#0E8074]/10 text-[#0E8074] dark:text-teal-400 font-bold text-xs uppercase tracking-wider rounded-full">
+                Upcoming Exhibitions
+              </span>
+
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#1B37A0] dark:text-blue-400 leading-tight tracking-tight">
+                There are no events right now
+              </h1>
+
+              <p className="text-slate-600 dark:text-slate-300 text-sm sm:text-base leading-relaxed max-w-lg mx-auto lg:mx-0">
+                New exhibitions and trade fairs will appear here once published. Please check back soon.
+              </p>
+            </div>
+
+            {/* Right Side: Responsive Related Image */}
+            <div className="lg:col-span-6 relative">
+              <div className="absolute -inset-2 bg-gradient-to-r from-[#1E3FA0]/15 to-[#0E8074]/15 dark:from-[#1E3FA0]/30 dark:to-[#0E8074]/30 rounded-3xl blur-xl opacity-70 pointer-events-none" />
+              <div className="w-full h-64 sm:h-80 lg:h-[380px] rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg relative border-3 border-white dark:border-slate-800 bg-white dark:bg-slate-900">
+                <img
+                  src="/assets/exhibition_image.jpg"
+                  alt="Buoyant Media Exhibitions"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            </div>
+          </div>
         </section>
+       
+       )}
+        
 
         {/* ========================================================================= */}
         {/* 2. SECTION BELOW HERO — MORE ABOUT THIS PARTICULAR EVENT */}
@@ -209,7 +253,7 @@ export const HomePage: React.FC = () => {
                 Event Spotlight
               </span>
               <h2 className="text-3xl sm:text-4xl font-extrabold text-[#1B37A0] dark:text-blue-400 tracking-tight">
-                About {featuredEvent.title}
+                About {featuredEvent ? featuredEvent.title : 'Buoyant Media Exhibitions'}
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-300 font-medium leading-relaxed">
                 Get an exclusive glimpse into the venue infrastructure, expected trade footfall, and key sector highlights for our upcoming flagship exhibition.
