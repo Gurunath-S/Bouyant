@@ -16,9 +16,9 @@ router.use(authenticateToken);
 router.post('/cash',authenticateToken,validateRequest(CashPaymentSchema),asyncHandler(PaymentsController.cashPayment));
 router.post('/cheque', authenticateToken, validateRequest(ChequePaymentSchema), asyncHandler(PaymentsController.recordChequePayment));
 router.post(
-  '/cheque-verify',
+  '/verifyChequeAndNeft',
   validateRequest(VerifyChequeSchema),
-  asyncHandler(PaymentsController.verifyChequePayment)
+  asyncHandler(PaymentsController.verifyChequeAndNeft)
 );
 
 router.get('/', requirePermission(Permissions.PAYMENT_MANAGE), asyncHandler(PaymentsController.listAll));

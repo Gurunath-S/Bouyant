@@ -987,6 +987,371 @@ export class BookingsService {
     };
 
   }
+  static async createNeftBooking (
+    user: AuthenticatedRequest['user'],
+    input: CreateBookingInput,
+    context: {
+      exhibition: Awaited<
+        ReturnType<typeof BookingsService.validateExhibitionBookingWindow>
+      >;
+
+      company: NonNullable<
+        Awaited<ReturnType<typeof prisma.company.findUnique>>
+      >;
+
+      stalls: Awaited<ReturnType<typeof prisma.stall.findMany>>;
+
+      result: Awaited<ReturnType<typeof BookingsService.calculate>>;
+
+      bookingUserId: string | null;
+      bookedByUserId: string | null;
+      bookingSource: BookingSource;
+      snapshotContactPerson: string;
+      snapshotContactEmail: string | null;
+      snapshotContactPhone: string | null;
+
+      snapshotBillingName: string;
+      snapshotBillingGst: string | null;
+      snapshotBillingPan: string | null;
+      snapshotBillingAddress: string;
+      snapshotBillingCity: string;
+      snapshotBillingState: string;
+      snapshotBillingPinCode: string;
+      snapshotBillingCountry: string;
+
+      nextPaymentDate: Date | null;
+      isPartialPayment: boolean
+    }
+  ) {
+    // Step 1: Validate user role
+    const allowedRoles = ['ADMIN', 'SUPERADMIN', 'STAFF'];
+
+    if (!user || !allowedRoles.includes(user.role)) {
+      throw ApiError.forbidden(
+        'Only Admin, SuperAdmin, and Staff can create neft bookings.'
+      );
+    }
+
+    // Step 2: Extract context
+    const {
+      exhibition,
+      company,
+      stalls,
+      result,
+      bookingUserId,
+      bookedByUserId,
+      bookingSource,
+      snapshotContactPerson,
+      snapshotContactEmail,
+      snapshotContactPhone,
+
+      snapshotBillingName,
+      snapshotBillingGst,
+      snapshotBillingPan,
+      snapshotBillingAddress,
+      snapshotBillingCity,
+      snapshotBillingState,
+      snapshotBillingPinCode,
+      snapshotBillingCountry,
+      nextPaymentDate,
+      isPartialPayment
+    } = context;
+
+    // Step 3: Calculate booking and cheque amounts
+    const grandTotal = new Prisma.Decimal(
+      result.grandTotal.toString()
+    );
+
+    const neftAmount = new Prisma.Decimal(
+      result.payableAmount.toString()
+    );
+
+    if (
+      grandTotal.lte(0) ||
+      neftAmount.lte(0) ||
+      neftAmount.gt(grandTotal)
+    ) {
+      throw ApiError.badRequest(
+        'Invalid Online NEFT payment amount.'
+      );
+    }
+
+    // IMPORTANT:
+    // Cheque is not verified yet.
+    // Therefore, do not consider the cheque amount as paid.
+    const paidAmount = new Prisma.Decimal(0);
+
+    const balanceAmount = grandTotal;
+
+    // Step 4: Generate booking reference
+    const currentYear = new Date().getFullYear();
+
+    const bookingReference = `BKG-${currentYear}-${crypto
+      .randomUUID()
+      .replace(/-/g, '')
+      .substring(0, 10)
+      .toUpperCase()}`;
+
+    // Step 5: Create booking and pending cheque payment
+    const resultNeft = await prisma.$transaction(
+      async (tx) => {
+        // Step 5A: Validate that all requested stalls are available.
+        // If any later database operation fails, the transaction rolls back.
+        // Step 5A: Atomically claim stalls before creating the booking.
+        await this.claimStallsForOfflineBooking(
+          tx,
+          input,
+          user,
+          company.id,
+          exhibition.id,
+          bookingUserId
+        );
+
+        // Step 5B: Create booking.
+        // Booking remains pending until cheque verification.
+        const booking = await tx.booking.create({
+          data: {
+            bookingReference,
+
+            companyId: company.id,
+            exhibitionId: exhibition.id,
+            userId: bookingUserId,
+            bookedByUserId: bookedByUserId,
+            bookingSource: bookingSource,
+            contactPerson: snapshotContactPerson,
+            contactEmail: snapshotContactEmail,
+            contactPhone: snapshotContactPhone,
+
+            billingName: snapshotBillingName,
+            billingGst: snapshotBillingGst,
+            billingPan: snapshotBillingPan,
+            billingAddress: snapshotBillingAddress,
+            billingCity: snapshotBillingCity,
+            billingState: snapshotBillingState,
+            billingPinCode: snapshotBillingPinCode,
+            billingCountry: snapshotBillingCountry,
+
+            status: BookingStatus.PENDING_ONLINE_NEFT_VERIFICATION,
+
+            // No verified payment has been received yet.
+            paymentStatus: BookingPaymentStatus.UNPAID,
+
+            totalAmount: result.basePrice,
+            taxAmount: result.bookingTaxAmount,
+            grandTotal,
+
+            paidAmount,
+            balanceAmount,
+
+            discountAmount: result.discountAmount,
+            discountType: input.discountType,
+
+            stalls: {
+              create: stalls.map((stall) => ({
+                stallId: stall.id,
+                price: new Prisma.Decimal(
+                  stall.price.toString()
+                ),
+              })),
+            },
+
+          },
+          include: {
+            company: {
+              include: {
+                users: true,
+              },
+            },
+            exhibition: {
+              include: {
+                createdBy: true,
+              },
+            },
+            stalls: {
+              include: {
+                stall: true,
+              },
+            },
+          },
+        });
+
+        // Step 5C: Create cheque payment as PENDING.
+        const paymentReference = generateReference(
+          'PAY',
+          10,
+          false
+        );
+
+        const userSpcode = user?.spcode ||
+          (user?.userId
+            ? (
+              await tx.user.findUnique({
+                where: { id: user.userId },
+                select: { spcode: true },
+              })
+            )?.spcode
+            : null);
+
+        const attributionTag = userSpcode
+          ? ` [${userSpcode}]`
+          : user?.userId
+            ? ` [ID:${user.userId.slice(-6)}]`
+            : '';
+        const paymentMethod = `ONLINE_NEFT${attributionTag}`
+        const paymentProvider = user?.role === 'STAFF' ? 'OFFLINE_STAFF' : 'OFFLINE_ADMIN';
+        const onlineNeftDetails = input.onlineNeftDetails;
+
+        if (!onlineNeftDetails) {
+          throw ApiError.badRequest(
+            'Online Neft details are required for online Neft payments.'
+          );
+        }
+
+        const payment = await tx.payment.create({
+          data: {
+            paymentReference,
+            bookingId: booking.id,
+            // Amount written on the cheque
+            amount: neftAmount,
+
+            currency: 'INR',
+
+            // Awaiting cheque verification
+            status: PaymentStatus.PENDING,
+
+            provider: paymentProvider,
+            paymentMethod: paymentMethod,
+            paymentMode: PaymentMode.ONLINE_NEFT,
+
+            // Save cheque details
+            
+            bankName:onlineNeftDetails.bankName,
+            neftDate: new Date(
+              `${onlineNeftDetails.neftDate}T00:00:00.000Z`
+            ),
+            referenceNote: input.referenceNote || null,
+            installmentType: "Online Neft Pending",
+            // Reminder date
+            nextPaymentDate,
+          },
+        });
+
+        // Step 5F: Reserve stalls.
+        // Booking is pending verification, but the stalls are reserved.
+        const finalStallUpdate = await tx.stall.updateMany({
+          where: {
+            id: {
+              in: input.stallIds,
+            },
+            status: StallStatus.BOOKING_IN_PROGRESS,
+          },
+          data: {
+            status: StallStatus.BOOKED_CONFIRMED,
+            heldUntil: null,
+            heldByUserId: null,
+          },
+        });
+
+        if (finalStallUpdate.count !== input.stallIds.length) {
+          throw ApiError.conflict(
+            'Unable to reserve all selected stalls. Please try again.'
+          );
+        }
+
+        // Step 5G: Create or update payment reminder.
+        // Step 5G: Create or update payment reminder.
+        // Use the supplied date or default to 15 days from now.
+        //  If the user selects the full payment option for a cheque transaction, the booking balance will be equal to the grand total. In that case, we should not create a payment reminder. We only need to create a payment reminder when the user selects the partial payment option.
+        if (isPartialPayment) {
+          try {
+            await updateBookingPaymentReminder(
+              tx,
+              booking.id,
+              payment.id,
+              (payment.nextPaymentDate ??
+                new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)),
+              booking.balanceAmount
+            );
+          } catch (reminderErr: unknown) {
+            const message =
+              reminderErr instanceof Error
+                ? reminderErr.message
+                : String(reminderErr);
+
+            console.warn(
+              'Payment reminder scheduling warning (non-fatal):',
+              message
+            );
+          }
+        }
+
+        // Step 5H: Return booking and payment details.
+        return {
+          booking: booking,
+          payment,
+
+          data: {
+            bookingId: booking.id,
+            bookingReference: booking.bookingReference,
+
+            paymentId: payment.id,
+            paymentReference: payment.paymentReference,
+
+            paymentStatus: 'PENDING',
+            paymentMethod: PaymentMode.ONLINE_NEFT,
+
+            bookingStatus: booking.status,
+
+            onlineNeftAmount: neftAmount.toString(),
+            paidAmount: paidAmount.toString(),
+            balanceAmount: balanceAmount.toString(),
+
+            paidAt: null,
+          },
+          // Data required for email and WhatsApp
+          emailData: {
+            booking,
+            payment,
+            invoice: null,
+            receipt: null,
+
+            // Actual cheque amount, not verified paid amount
+            paymentAmount: booking.paidAmount,
+
+            // Balance remains unchanged until cheque approval
+            finalBalance: balanceAmount,
+
+          },
+        };
+      },
+      {
+        timeout: 15000,
+      }
+    );
+
+    // Step 6: Send cheque pending approval notifications
+    // if (resultNeft.emailData) {
+    //   setImmediate(() => {
+    //     void PaymentNotificationService
+    //       .sendPaymentEmails(resultNeft.emailData)
+    //       .catch((err: unknown) => {
+    //         console.error(
+    //           'Online Neft pending notification failed:',
+    //           err
+    //         );
+    //       });
+    //   });
+    // }
+
+    // Step 7: Return response to frontend
+    return {
+      success: true,
+      message:
+       'Online NEFT submitted successfully. Awaiting verification..',
+      data: resultNeft.data,
+    };
+
+  }
 
   static calculate(
     stalls: Stall[],
@@ -1442,7 +1807,7 @@ export class BookingsService {
     // 7. Generate booking reference (standard Razorpay flow)
     // ==================================================
 
-    if (isPrivilegedUser && (paymentMode === 'CASH' || paymentMode === 'CHEQUE')) {
+    if (isPrivilegedUser && (paymentMode === 'CASH' || paymentMode === 'CHEQUE' || paymentMode === 'ONLINE_NEFT')) {
       if (paymentMode === "CASH") {
         const cashResult = await BookingsService.createCashBooking(
           user,
@@ -1500,6 +1865,35 @@ export class BookingsService {
             isPartialPayment
           })
         return chequeResult
+      }
+      if(paymentMode==="ONLINE_NEFT"){
+         const onlineNeftResult = await BookingsService.createNeftBooking(
+          user,
+          input,
+          {
+            exhibition,
+            company,
+            stalls,
+            result,
+            bookingUserId,
+            bookedByUserId,
+            bookingSource,
+            snapshotContactPerson,
+            snapshotContactEmail,
+            snapshotContactPhone,
+
+            snapshotBillingName,
+            snapshotBillingGst,
+            snapshotBillingPan,
+            snapshotBillingAddress,
+            snapshotBillingCity,
+            snapshotBillingState,
+            snapshotBillingPinCode,
+            snapshotBillingCountry,
+            nextPaymentDate,
+            isPartialPayment
+          })
+          return onlineNeftResult
       }
     }
 
@@ -2158,6 +2552,7 @@ export class BookingsService {
             chequeNumber: true,
             bankName: true,
             chequeDate: true,
+            neftDate:true,
             referenceNote: true,
             transactionId: true,
             razorpayPaymentId: true,

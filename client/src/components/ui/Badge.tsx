@@ -55,6 +55,8 @@ export const BookingStatusBadge: React.FC<{ status: BookingStatus | string; clas
       return <Badge variant="success" className={className}>Confirmed</Badge>;
     case 'PENDING_CHEQUE_VERIFICATION':
       return <Badge variant="warning" className={className}>Cheque Verification Pending</Badge>;
+   case 'PENDING_ONLINE_NEFT_VERIFICATION':
+     return <Badge variant="warning" className={className}>Online NEFT Verification Pending</Badge>;
     case 'PENDING_PAYMENT':
     case 'INITIATED':
       return <Badge variant="warning" className={className}>Pending Payment</Badge>;

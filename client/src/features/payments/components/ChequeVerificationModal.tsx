@@ -33,7 +33,7 @@ export const ChequeVerificationModal: React.FC<ChequeVerificationModalProps> = (
 
       const status = action === 'VERIFY' ? 'CHEQUE_VERIFIED' : 'CHEQUE_REJECTED';
 
-      await paymentService.verifyChequePayment({
+      await paymentService.verifyChequeAndNeft({
         paymentId: payment.id,
         status,
         rejectionReason: action === 'REJECT' ? rejectionReason : undefined,

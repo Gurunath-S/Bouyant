@@ -415,8 +415,9 @@ export const AdminPaymentsPage: React.FC = () => {
                     <option value="ALL">All Payment Types</option>
                     <option value="ONLINE">Online (Razorpay)</option>
                     <option value="CASH">Cash Deposit</option>
-                    <option value="CHEQUE">Cheque</option>     
-                  </select>
+                    <option value="CHEQUE">Cheque</option>
+                    <option value="ONLINE_NEFT">Online NEFT</option>
+                  </select> 
                   <Filter className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
               </div>
@@ -583,7 +584,7 @@ export const AdminPaymentsPage: React.FC = () => {
                             </td>
                             <td className="py-3.5 px-4 text-center">
                               <div className="inline-flex items-center gap-1.5 justify-center" onClick={(e) => e.stopPropagation()}>
-                               {(isSuperAdmin || user?.role === 'ADMIN') && p.status === 'PENDING' && (p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')) && (
+                               {(isSuperAdmin || user?.role === 'ADMIN') && p.status === 'PENDING' && ( p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE') || p.paymentMode === 'ONLINE_NEFT' || p.paymentMethod?.includes('ONLINE_NEFT')) && (
                                   <>
                                     <button
                                       type="button"
@@ -731,6 +732,7 @@ export const AdminPaymentsPage: React.FC = () => {
                     <option value="ONLINE"> Online (Razorpay)</option>
                     <option value="CASH">   Cash Deposit</option>
                     <option value="CHEQUE"> Cheque</option>
+                    <option value="ONLINE_NEFT">Online NEFT</option>
                   </select>
                   <Filter className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -794,6 +796,10 @@ export const AdminPaymentsPage: React.FC = () => {
                           paymentObj?.paymentMode === 'CHEQUE' ||
                           (typeof paymentObj?.paymentMethod === 'string' &&
                             paymentObj.paymentMethod.toUpperCase().includes('CHEQUE'));
+                            const isOnlineNeft =
+  paymentObj?.paymentMode === 'ONLINE_NEFT' ||
+  (typeof paymentObj?.paymentMethod === 'string' &&
+    paymentObj.paymentMethod.toUpperCase().includes('ONLINE_NEFT'));
                         const isCash =
                           paymentObj?.paymentMode === 'CASH' ||
                           paymentObj?.provider === 'OFFLINE_ADMIN' ||
@@ -826,7 +832,17 @@ export const AdminPaymentsPage: React.FC = () => {
                                     {paymentObj?.chequeNumber ? `#${paymentObj.chequeNumber}` : 'In-Person / Cheque'}
                                   </span>
                                 </div>
-                              ) : isCash ? (
+                              ) : isOnlineNeft ? (
+                             <div className="flex flex-col gap-0.5">
+                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 w-fit">
+                                 <Receipt className="w-3 h-3 text-teal-500" />
+                                 Online NEFT
+                               </span>
+                               <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                 {paymentObj?.bankName || 'NEFT Transfer'}
+                               </span>
+                             </div>
+                           ): isCash ? (
                                 <div className="flex flex-col gap-0.5">
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 w-fit">
                                     <DollarSign className="w-3 h-3 text-emerald-500" />

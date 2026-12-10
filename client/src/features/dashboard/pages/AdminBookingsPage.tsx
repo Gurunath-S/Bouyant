@@ -207,6 +207,7 @@ export const AdminBookingsPage: React.FC = () => {
               <option value="CONFIRMED">Confirmed</option>
               <option value="PENDING_PAYMENT">Pending Payment</option>
               <option value="PENDING_CHEQUE_VERIFICATION">Cheque Verification Pending</option>
+              <option value="PENDING_ONLINE_NEFT_VERIFICATION">Online NEFT Verification Pending</option>
               <option value="CANCELLED">Cancelled</option>
             </select>
 
@@ -233,7 +234,7 @@ export const AdminBookingsPage: React.FC = () => {
               <option value="ONLINE">Online (Razorpay)</option>
               <option value="CASH">Cash Deposit</option>
               <option value="CHEQUE">Cheque</option>
-
+              <option value="ONLINE_NEFT">Online NEFT</option>
             </select>
               {(isSuperAdmin || isAdmin) && (
               <select
@@ -403,7 +404,7 @@ export const AdminBookingsPage: React.FC = () => {
                             const grandTotal = Number(b.grandTotal || 0);
                             const paidAmount = Number(b.paidAmount || (b.paymentStatus === 'PAID' || b.paymentStatus === 'PAID_FULL' ? grandTotal : 0));
                             const balanceDue = Number(b.balanceAmount ?? Math.max(0, grandTotal - paidAmount));
-                            const isEligible = b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && b.status !== 'PENDING_CHEQUE_VERIFICATION' && b.paymentStatus !== 'PAID' && b.paymentStatus !== 'PAID_FULL' && balanceDue > 0;
+                            const isEligible = b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && b.status !== 'PENDING_CHEQUE_VERIFICATION'&& b.status !== 'PENDING_ONLINE_NEFT_VERIFICATION' && b.paymentStatus !== 'PAID' && b.paymentStatus !== 'PAID_FULL' && balanceDue > 0;
 
                             if (!isEligible) return null;
                             return (
@@ -466,7 +467,7 @@ export const AdminBookingsPage: React.FC = () => {
                           )}
 
                           {isSuperAdmin &&
-                            (b.paymentStatus === 'UNPAID' || b.status === 'CANCELLED' || b.status === 'EXPIRED') && (b.status!=="PENDING_CHEQUE_VERIFICATION")&&
+                            (b.paymentStatus === 'UNPAID' || b.status === 'CANCELLED' || b.status === 'EXPIRED') && (b.status!=="PENDING_CHEQUE_VERIFICATION")&& (b.status !== 'PENDING_ONLINE_NEFT_VERIFICATION')&&
                             Number(b.paidAmount || 0) <= 0 && (
                               <button
                                 type="button"

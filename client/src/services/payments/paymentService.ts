@@ -64,12 +64,12 @@ export const paymentService = {
     return res?.data?.data || res?.data || res;
   },
     // SuperAdmin verify or reject offline cheque
-  verifyChequePayment: async (payload: {
+  verifyChequeAndNeft: async (payload: {
     paymentId: string;
-    status: 'CHEQUE_VERIFIED' | 'CHEQUE_REJECTED';
+    status: 'CHEQUE_VERIFIED' | 'CHEQUE_REJECTED' | 'NEFT_VERIFIED' | 'NEFT_REJECTED';
     rejectionReason?: string;
-  }) => {
-    const res: any = await apiClient.post('/payments/cheque-verify', payload);
+  }) => { 
+    const res: any = await apiClient.post('/payments/verifyChequeAndNeft', payload);
     return res?.data?.data || res?.data || res;
   },
 

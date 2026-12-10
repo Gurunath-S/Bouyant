@@ -9,7 +9,7 @@ import { formatDisplayDate, getPaymentDueDateBounds, toLocalDateString } from '.
 import { getStallAreaSqMt, formatStallArea } from '../../../../utils/stallArea';
 import type { CreateBookingPayload } from '../../../../services/bookings/bookingService';
 import {AdminPaymentModeSelector} from './AdminPaymentModeSelector';
-import type { PaymentExecutionMethod,ChequeDetails} from '../../../../types';
+import type { PaymentExecutionMethod,ChequeDetails,OnlineNeftDetails} from '../../../../types';
 import {
   FileText,
   CreditCard,
@@ -80,6 +80,10 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
     bankName: '',
     chequeDate: '',
   });
+    const [onlineNeftDetails, setOnlineNeftDetails] = useState<OnlineNeftDetails>({
+    bankName: '',
+    neftDate: '',
+  });
   const [referenceNote, setReferenceNote] = useState('');
   const [nextPaymentDate, setNextPaymentDate] = useState<Date | null>(null);
   const [dateError, setDateError] = useState(false);
@@ -148,7 +152,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
     const isDirectOffline = isAdmin && paymentExecutionMode === 'DIRECT_OFFLINE';
     const isCash = isAdmin && paymentExecutionMethod === 'CASH';
     const isChequePayment = isAdmin && paymentExecutionMethod === 'CHEQUE';
-    const isOffline = isCash || isChequePayment;
+    const isOnlineNeftPayment = isAdmin && paymentExecutionMethod === 'ONLINE_NEFT';
+    const isOffline = isCash || isChequePayment || isOnlineNeftPayment;
     // Prioritize exhibitor company contact person, email, and mobile when booking as admin/staff
     const contactPerson = (!isAdmin && user?.name) ? user.name : (selectedCompany.contactPerson || user?.name || '');
     const contactEmail = (!isAdmin && user?.email) ? user.email : (selectedCompany.email || user?.email || '');
@@ -161,6 +166,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
 
     }else if(isChequePayment) {
       effectivePaymentMethod = 'CHEQUE';
+    }else if (isOnlineNeftPayment) {
+      effectivePaymentMethod = 'ONLINE_NEFT';
     }
 
    
@@ -205,6 +212,13 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
         chequeDate: chequeDetails.chequeDate,
       },
     }),
+    ...(isOnlineNeftPayment && {
+      onlineNeftDetails: {
+        bankName: onlineNeftDetails.bankName.trim(),
+        neftDate: onlineNeftDetails.neftDate,
+      },
+    }),
+
     ...(referenceNote.trim() && {
       referenceNote: referenceNote.trim(),
     }),
@@ -499,7 +513,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                   </div>
                 </div>
 
-                 <div className="p-3 bg-white dark:bg-slate-800/90 rounded-xl border border-amber-200/80 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+           <div className="p-3 bg-white dark:bg-slate-800/90 rounded-xl border border-amber-200/80 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
               <label htmlFor="nextPaymentDate" className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[#09539b] dark:text-blue-400" />
@@ -618,6 +632,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               onSelectMode={setPaymentExecutionMethod}
               chequeDetails={chequeDetails}
               onChangeChequeDetails={setChequeDetails}
+              onlineNeftDetails={onlineNeftDetails}
+              onChangeOnlineNeftDetails={setOnlineNeftDetails}
             />
           )}
 
@@ -951,7 +967,11 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                     (!chequeDetails.chequeNumber.trim() ||
                       !chequeDetails.bankName.trim() ||
                       !chequeDetails.chequeDate ||
-                      chequeDetails.chequeDate < minDate))
+                      chequeDetails.chequeDate < minDate))|| (isAdmin &&
+                  paymentExecutionMethod === 'ONLINE_NEFT' &&
+                  (!onlineNeftDetails.bankName.trim() ||
+                    !onlineNeftDetails.neftDate ||
+                    onlineNeftDetails.neftDate > minDate))
                 }
                 className="w-full text-sm font-extrabold shadow-md hover:shadow-lg border-none py-3.5 rounded-2xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-[#9cc542] hover:bg-[#82aa30] text-[#012970]"
                 onClick={handlePayClick}
@@ -963,21 +983,32 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                     ? 'Select Due Date to Pay'
                     : isPartial && dueDateValidationError
                       ? 'Fix Due Date to Pay'
-                    : isAdmin &&
-                        paymentExecutionMethod === 'CHEQUE' &&
-                        (!chequeDetails.chequeNumber.trim() ||
-                          !chequeDetails.bankName.trim() ||
-                          !chequeDetails.chequeDate)
-                      ? 'Enter Cheque Details to Continue'
                       : isAdmin &&
                           paymentExecutionMethod === 'CHEQUE' &&
-                          chequeDetails.chequeDate < minDate
-                        ? 'Cheque Date Cannot Be in the Past'
-                        : isAdmin && paymentExecutionMethod === 'CASH'
-                          ? `Confirm Cash Booking (₹${payableToday.toLocaleString('en-IN')})`
-                          : isAdmin && paymentExecutionMethod === 'CHEQUE'
-                            ? `Pay Cheque for Approval (₹${payableToday.toLocaleString('en-IN')})`
-                            : `Pay ₹${payableToday.toLocaleString('en-IN')} Now`}
+                          (!chequeDetails.chequeNumber.trim() ||
+                            !chequeDetails.bankName.trim() ||
+                            !chequeDetails.chequeDate)
+                        ? 'Enter Cheque Details to Continue'
+                        : isAdmin &&
+                            paymentExecutionMethod === 'CHEQUE' &&
+                            chequeDetails.chequeDate < minDate
+                          ? 'Cheque Date Cannot Be in the Past'
+                          : isAdmin &&
+                              paymentExecutionMethod === 'ONLINE_NEFT' &&
+                              (!onlineNeftDetails.bankName.trim() ||
+                                !onlineNeftDetails.neftDate)
+                            ? 'Enter Online NEFT Details to Continue'
+                            : isAdmin &&
+                                paymentExecutionMethod === 'ONLINE_NEFT' &&
+                                onlineNeftDetails.neftDate > minDate
+                              ? 'NEFT Date Cannot Be in the Future'
+                              : isAdmin && paymentExecutionMethod === 'CASH'
+                                ? `Confirm Cash Booking (₹${payableToday.toLocaleString('en-IN')})`
+                                : isAdmin && paymentExecutionMethod === 'CHEQUE'
+                                  ? `Pay Cheque for Approval (₹${payableToday.toLocaleString('en-IN')})`
+                                  : isAdmin && paymentExecutionMethod === 'ONLINE_NEFT'
+                                    ? `Pay Online NEFT for Approval (₹${payableToday.toLocaleString('en-IN')})`
+                                    : `Pay ₹${payableToday.toLocaleString('en-IN')} Now`}
               </Button>
 
             {/* Payment Mode Processing Indicator Badge */}
@@ -991,6 +1022,11 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                   <>
                     <AlertTriangle className="w-3.5 h-3.5 text-purple-500 shrink-0" />
                     <span>Cheque Deposit • Requires SuperAdmin Clearance</span>
+                  </>
+                ) : isAdmin && paymentExecutionMethod === 'ONLINE_NEFT' ? (
+                  <>
+                    <AlertTriangle className="w-3.5 h-3.5 text-teal-500 shrink-0" />
+                    <span>Online NEFT Transfer • Requires SuperAdmin Verification</span>
                   </>
                 ) : (
                   <>

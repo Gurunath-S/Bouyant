@@ -35,11 +35,11 @@ export const CashPaymentSchema = z.object({
 
 export const VerifyChequeSchema = z.object({
   paymentId: z.string().min(1, 'Payment ID is required.'),
-  status: z.enum(['CHEQUE_VERIFIED', 'CHEQUE_REJECTED'], {
-    errorMap: () => ({
-      message: 'Status must be either CHEQUE_VERIFIED or CHEQUE_REJECTED.',
-    }),
+ status: z.enum(['CHEQUE_VERIFIED', 'CHEQUE_REJECTED', 'NEFT_VERIFIED', 'NEFT_REJECTED'], {
+  errorMap: () => ({
+    message: 'Status must be CHEQUE_VERIFIED, CHEQUE_REJECTED, NEFT_VERIFIED, or NEFT_REJECTED.',
   }),
+}),
   rejectionReason: z
     .string()
     .trim()

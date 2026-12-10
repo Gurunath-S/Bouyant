@@ -7,7 +7,7 @@ import { Button } from '../../../components/ui/Button';
 import { formatCurrency, formatDisplayDate, getPaymentDueDateBounds } from '../../../utils/date';
 import { loadRazorpay, RAZORPAY_CHECKOUT_DISPLAY_CONFIG } from '../../../utils/razorpay';
 import { AdminPaymentModeSelector } from '../../bookings/components/wizard/AdminPaymentModeSelector';
-import type { PaymentExecutionMethod, ChequeDetails } from '@/types';
+import type { PaymentExecutionMethod, ChequeDetails,OnlineNeftDetails} from '@/types';
 import {
   CreditCard,
   CheckCircle2,
@@ -52,7 +52,10 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
     bankName: '',
     chequeDate: '',
   });
-
+  const [onlineNeftDetails, setOnlineNeftDetails] = useState<OnlineNeftDetails>({
+    bankName: '',
+    neftDate: '',
+  });
 
   const handleClose = useCallback(() => {
     if (isProcessing) return;
@@ -62,6 +65,10 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
       chequeNumber: '',
       bankName: '',
       chequeDate: '',
+    });
+    setOnlineNeftDetails({
+      bankName: '',
+      neftDate: '',
     });
     setError(null);
     setSuccessMessage(null);
@@ -603,6 +610,8 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                     }}
                     chequeDetails={chequeDetails}
                     onChangeChequeDetails={setChequeDetails}
+                    onlineNeftDetails={onlineNeftDetails}
+                    onChangeOnlineNeftDetails={setOnlineNeftDetails}
                     disabled={isProcessing}
                   />
                 ) : (

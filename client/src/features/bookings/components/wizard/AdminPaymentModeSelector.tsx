@@ -1,6 +1,6 @@
 import React from 'react';
 import { CreditCard, Landmark, AlertCircle, CheckCircle2, ShieldCheck } from 'lucide-react';
-import type { PaymentExecutionMethod,ChequeDetails } from '@/types';
+import type { PaymentExecutionMethod,ChequeDetails,OnlineNeftDetails} from '@/types';
 
 
 
@@ -9,6 +9,8 @@ interface AdminPaymentModeSelectorProps {
   onSelectMode: (mode: PaymentExecutionMethod) => void;
   chequeDetails: ChequeDetails;
   onChangeChequeDetails: (details: ChequeDetails) => void;
+  onlineNeftDetails: OnlineNeftDetails
+  onChangeOnlineNeftDetails: (details: OnlineNeftDetails) => void
   disabled?: boolean;
 }
 
@@ -17,6 +19,8 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
   onSelectMode,
   chequeDetails,
   onChangeChequeDetails,
+  onlineNeftDetails,
+  onChangeOnlineNeftDetails,
   // cashDetails,
   // onChangeCashDetails,
   disabled = false,
@@ -48,7 +52,7 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
       </div>
 
       {/* 3 Main Mode Selection Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {/* 1. ONLINE GATEWAY */}
         <div
           role="button"
@@ -174,6 +178,47 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
             SuperAdmin approval required
           </div>
         </div>
+                {/* 4. ONLINE NEFT */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => !disabled && onSelectMode('ONLINE_NEFT')}
+          onKeyDown={(e) => {
+            if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              onSelectMode('ONLINE_NEFT');
+            }
+          }}
+          className={`p-4 rounded-xl border-2 transition-all cursor-pointer relative ${
+            selectedMode === 'ONLINE_NEFT'
+              ? 'border-teal-500 dark:border-teal-500 bg-teal-50/50 dark:bg-teal-950/30 ring-2 ring-teal-500/20 shadow-xs'
+              : 'border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-600'
+          } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-base">🏦</span>
+              <span className="font-extrabold text-xs text-teal-900 dark:text-teal-300">
+                Online NEFT
+              </span>
+            </div>
+            <input
+              type="radio"
+              name="paymentExecutionMode"
+              checked={selectedMode === 'ONLINE_NEFT'}
+              onChange={() => !disabled && onSelectMode('ONLINE_NEFT')}
+              className="text-teal-600 focus:ring-teal-500"
+              disabled={disabled}
+            />
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
+            Direct bank NEFT transfer. Requires verification.
+          </p>
+          <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1 text-[10px] font-bold text-teal-600 dark:text-teal-400">
+            <AlertCircle className="w-3 h-3" />
+            SuperAdmin approval required
+          </div>
+        </div>
       </div>
 
       {/* Sub-form: Direct Cash Additional Information */}
@@ -255,6 +300,67 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
               <span className="font-bold">SuperAdmin Approval Process:</span> This stall will be held
               under <span className="font-semibold underline">Pending Cheque Approval</span>. Once SuperAdmin approves
               the cheque clearance in the dashboard, the booking will be confirmed and the official tax invoice will be generated.
+            </div>
+          </div>
+        </div>
+      )}
+            {/* Sub-form: Online NEFT Details Entry */}
+      {selectedMode === 'ONLINE_NEFT' && (
+        <div className="p-4 rounded-xl bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-800/60 space-y-3 animate-in fade-in duration-200">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <h5 className="text-xs font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
+              <Landmark className="w-4 h-4 text-teal-600" />
+              Online NEFT Verification Details <span className="text-red-500">*</span>
+            </h5>
+            <span className="text-[10px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-100/70 dark:bg-teal-900/50 px-2 py-0.5 rounded-full self-start sm:self-auto">
+              Approval Workflow Triggered
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* 1. Bank & Branch Name */}
+            <div className="sm:col-span-2">
+              <label htmlFor="neftBankName" className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                Bank & Branch Name <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="neftBankName"
+                type="text"
+                placeholder="e.g. HDFC Bank, RS Puram Branch, Coimbatore"
+                value={onlineNeftDetails.bankName}
+                onChange={(e) =>
+                  onChangeOnlineNeftDetails({ ...onlineNeftDetails, bankName: e.target.value })
+                }
+                required
+                className="w-full mt-1 px-3.5 py-2.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+
+            {/* 2. NEFT Transfer Date (Today or Past only) */}
+            <div>
+              <label htmlFor="neftDate" className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                NEFT Transfer Date <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="neftDate"
+                type="date"
+                max={minDate}
+                value={onlineNeftDetails.neftDate}
+                onChange={(e) =>
+                  onChangeOnlineNeftDetails({ ...onlineNeftDetails, neftDate: e.target.value })
+                }
+                required
+                className="w-full mt-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold">SuperAdmin Approval Process:</span> This stall will be held
+              under <span className="font-semibold underline">Pending Online NEFT Approval</span>. Once SuperAdmin approves
+              the NEFT receipt in the dashboard, the booking will be confirmed and the official tax invoice will be generated.
             </div>
           </div>
         </div>

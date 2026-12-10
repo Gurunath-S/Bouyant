@@ -861,8 +861,11 @@ export class PaymentsService {
     // 3. Validate booking status
     // -----------------------------------------
     // Prevent submitting another cheque if one is ALREADY awaiting verification!
-    if (booking.status === BookingStatus.PENDING_CHEQUE_VERIFICATION) {
-      throw ApiError.conflict('A cheque is already pending verification for this booking. Please await clearance.');
+        if (
+      booking.status === BookingStatus.PENDING_CHEQUE_VERIFICATION ||
+      booking.status === BookingStatus.PENDING_ONLINE_NEFT_VERIFICATION
+    ) {
+      throw ApiError.conflict('A cheque or Online NEFT payment is already pending verification for this booking. Please await clearance.');
     }
 
     if (booking.status === 'CANCELLED' || booking.status === 'EXPIRED') {
@@ -1059,7 +1062,7 @@ export class PaymentsService {
         where: {
           status: 'PENDING',
           createdAt: { lt: cutoff },
-          paymentMode: { not: 'CHEQUE' },
+          paymentMode: { notIn: ['CHEQUE', 'ONLINE_NEFT'] },
           provider: { notIn: ['OFFLINE_ADMIN', 'OFFLINE_STAFF'] },
         },
         data: {
@@ -1159,6 +1162,8 @@ export class PaymentsService {
                 OR: [
                   { paymentMode: 'CHEQUE' },
                   { paymentMethod: { startsWith: 'CHEQUE' } },
+                  { paymentMode: 'ONLINE_NEFT' },
+                  { paymentMethod: { startsWith: 'ONLINE_NEFT' } },
                 ],
               },
             },
@@ -1178,6 +1183,14 @@ export class PaymentsService {
           OR: [
             { paymentMode: 'CHEQUE' },
             { paymentMethod: { startsWith: 'CHEQUE' } },
+          ],
+        });
+      }
+      else if (method === 'ONLINE_NEFT') {
+        andConditions.push({
+          OR: [
+            { paymentMode: 'ONLINE_NEFT' },
+            { paymentMethod: { startsWith: 'ONLINE_NEFT' } },
           ],
         });
       }
@@ -1452,8 +1465,11 @@ export class PaymentsService {
           );
         }
         // Prevent submitting another cheque if one is ALREADY awaiting verification!
-        if (booking.status === BookingStatus.PENDING_CHEQUE_VERIFICATION) {
-          throw ApiError.conflict('A cheque is already pending verification for this booking. Please await clearance.');
+          if (
+          booking.status === BookingStatus.PENDING_CHEQUE_VERIFICATION ||
+          booking.status === BookingStatus.PENDING_ONLINE_NEFT_VERIFICATION
+        ) {
+          throw ApiError.conflict('A cheque or Online NEFT payment is already pending verification for this booking. Please await clearance.');
         }
 
         if (booking.status !== 'PENDING_PAYMENT') {
@@ -1678,9 +1694,9 @@ export class PaymentsService {
   /**
  * SuperAdmin Cheque Verification & Rejection Processing
  */
-  static async verifyChequePayment(input: {
+  static async verifyChequeAndNeft(input: {
     paymentId: string;
-    status: 'CHEQUE_VERIFIED' | 'CHEQUE_REJECTED';
+    status: 'CHEQUE_VERIFIED' | 'CHEQUE_REJECTED' | 'NEFT_VERIFIED' | 'NEFT_REJECTED';
     rejectionReason?: string;
     referenceNote?: string;
     user: {
@@ -1694,7 +1710,7 @@ export class PaymentsService {
       throw ApiError.forbidden('Only SuperAdmin or Admin can verify or reject cheque payments.');
     }
 
-    const isApproval = status === 'CHEQUE_VERIFIED';
+   const isApproval = status === 'CHEQUE_VERIFIED' || status === 'NEFT_VERIFIED';
 
     // 2. Process inside a Serializable transaction
     const result = await prisma.$transaction(
@@ -1721,13 +1737,21 @@ export class PaymentsService {
           throw ApiError.notFound('Payment record not found.');
         }
 
-        if (payment.paymentMode !== PaymentMode.CHEQUE) {
-          throw ApiError.badRequest('The specified payment is not a cheque payment.');
+               const isOnlineNeft = payment.paymentMode === PaymentMode.ONLINE_NEFT;
+        const methodLabel = isOnlineNeft ? 'Online NEFT' : 'Cheque';
+
+        if (
+          payment.paymentMode !== PaymentMode.CHEQUE &&
+          payment.paymentMode !== PaymentMode.ONLINE_NEFT
+        ) {
+          throw ApiError.badRequest(
+            'The specified payment is not a Cheque or Online NEFT payment.'
+          );
         }
 
         if (payment.status !== PaymentStatus.PENDING) {
           throw ApiError.badRequest(
-            `This cheque has already been processed (Current status: ${payment.status}).`
+            `This ${methodLabel.toLowerCase()} has already been processed (Current status: ${payment.status}).`
           );
         }
 
@@ -1736,9 +1760,14 @@ export class PaymentsService {
           throw ApiError.notFound('Associated booking record not found.');
         }
 
-        if (booking.status !== BookingStatus.PENDING_CHEQUE_VERIFICATION) {
+        const allowedBookingStatuses: BookingStatus[] = [
+          BookingStatus.PENDING_CHEQUE_VERIFICATION,
+          BookingStatus.PENDING_ONLINE_NEFT_VERIFICATION,
+        ];
+
+        if (!allowedBookingStatuses.includes(booking.status)) {
           throw ApiError.badRequest(
-            `Cheque verification is only allowed for bookings with PENDING_CHEQUE_VERIFICATION status (Current status: ${booking.status}).`
+            `${methodLabel} verification is only allowed for bookings pending verification (Current status: ${booking.status}).`
           );
         }
 
@@ -1746,7 +1775,7 @@ export class PaymentsService {
         // CASE A: CHEQUE REJECTED (Bounce / Cancel)
         // ==============================================================
         if (!isApproval) {
-          const reasonText = rejectionReason || 'Cheque rejected/bounced by SuperAdmin';
+          const reasonText = rejectionReason || (isOnlineNeft ? 'Online NEFT rejected by SuperAdmin' : 'Cheque rejected/bounced by SuperAdmin');
 
           // 1. Payment Table-la CANCELLED nu update panrom
           const cancelledPayment = await tx.payment.update({
@@ -1754,7 +1783,7 @@ export class PaymentsService {
             data: {
               status: PaymentStatus.CANCELLED,
               failureReason: reasonText,
-              referenceNote: 'Cheque transaction cancelled by SuperAdmin.',
+              referenceNote: isOnlineNeft ? 'Online NEFT transaction cancelled by SuperAdmin.' : 'Cheque transaction cancelled by SuperAdmin.',
             },
           });
 
@@ -1953,22 +1982,23 @@ export class PaymentsService {
           paymentAmount: new Prisma.Decimal(result.payment.amount),
           finalBalance: new Prisma.Decimal(result.booking.balanceAmount),
           isRejectedCheque: true,
-          rejectionReason: rejectionReason || 'Cheque bounced or signature mismatch',
+          rejectionReason: rejectionReason || (result.payment.paymentMode === PaymentMode.ONLINE_NEFT ? 'Online NEFT rejected by SuperAdmin' : 'Cheque bounced or signature mismatch'),
         }).catch((err) => {
           console.error('Cheque rejection alert email failed:', err);
         });
       });
     }
-
+   const methodLabel =
+   result.payment.paymentMode === PaymentMode.ONLINE_NEFT ? 'Online NEFT' : 'Cheque';
     return {
       success: true,
       message: result.isApproval
-        ? result.isFullyPaid
-          ? 'Cheque verified successfully. Booking is fully paid and confirmed.'
-          : 'Cheque verified successfully. Remaining balance is pending.'
-        : result.hasPriorPaidMoney
-          ? 'Cheque rejected. Payment marked as cancelled. Stalls and booking remain retained because prior advance payment exists.'
-          : `Cheque rejected. Booking cancelled and ${result.releasedStallCount} stall(s) released to available.`,
+     ? result.isFullyPaid
+       ? `${methodLabel} verified successfully. Booking is fully paid and confirmed.`
+       : `${methodLabel} verified successfully. Remaining balance is pending.`
+     : result.hasPriorPaidMoney
+       ? `${methodLabel} rejected. Payment marked as cancelled. Stalls and booking remain retained because prior advance payment exists.`
+       : `${methodLabel} rejected. Booking cancelled and ${result.releasedStallCount} stall(s) released to available.`,
       data: {
         paymentId: result.payment.id,
         paymentReference: result.payment.paymentReference,

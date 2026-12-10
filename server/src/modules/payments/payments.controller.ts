@@ -142,7 +142,7 @@ export class PaymentsController {
   /**
    * SuperAdmin verifies or rejects offline cheque payments
    */
-  static async verifyChequePayment(req: AuthenticatedRequest, res: Response) {
+  static async verifyChequeAndNeft(req: AuthenticatedRequest, res: Response) {
     if (!req.user) {
       throw ApiError.unauthorized('Authentication is required.');
     }
@@ -154,7 +154,7 @@ export class PaymentsController {
 
     const { paymentId, status, rejectionReason} = req.body;
 
-    const result = await PaymentsService.verifyChequePayment({
+    const result = await PaymentsService.verifyChequeAndNeft({
       paymentId,
       status,
       rejectionReason,

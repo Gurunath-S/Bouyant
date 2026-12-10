@@ -536,7 +536,7 @@ export function buildContractDataFromPreview(params: {
   stalls: Stall[];
   paymentType: 'FULL' | 'PARTIAL';
   partialPercentage?: number;
-  paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE';
+  paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE'|'ONLINE_NEFT';
   chequeDetails?: { chequeNumber?: string; bankName?: string; chequeDate?: string };
   discountAmount?: number;
   discountType?: 'AMOUNT' | 'PERCENT';

@@ -44,6 +44,7 @@ enum BookingStatus {
   HELD
   PENDING_PAYMENT
   PENDING_CHEQUE_VERIFICATION
+  PENDING_ONLINE_NEFT_VERIFICATION
   CONFIRMED
   CANCELLED
   EXPIRED
@@ -87,6 +88,7 @@ enum ReminderStatus {
 
 enum PaymentMode {
   ONLINE_RAZORPAY
+  ONLINE_NEFT
   CASH
   CHEQUE
 }
@@ -349,6 +351,7 @@ model Payment {
   chequeNumber      String?
   bankName          String?
   chequeDate        DateTime?
+  neftDate          DateTime?
   referenceNote     String?
   failureReason     String?
   nextPaymentDate   DateTime?
