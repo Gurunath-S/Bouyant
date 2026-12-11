@@ -33,7 +33,7 @@ export const CashPaymentSchema = z.object({
 });
 
 
-export const VerifyChequeSchema = z.object({
+export const VerifyChequeAndOnlineNeftSchema = z.object({
   paymentId: z.string().min(1, 'Payment ID is required.'),
  status: z.enum(['CHEQUE_VERIFIED', 'CHEQUE_REJECTED', 'NEFT_VERIFIED', 'NEFT_REJECTED'], {
   errorMap: () => ({
@@ -43,6 +43,16 @@ export const VerifyChequeSchema = z.object({
   rejectionReason: z
     .string()
     .trim()
+    .optional(),
+  hasTds: z.boolean().optional(),
+  tdsAmount: z.coerce
+    .number()
+    .finite()
+    .min(0, 'TDS amount cannot be negative.')
+    .refine(
+      (val) => Number.isSafeInteger(val * 100),
+      'TDS amount must have at most two decimal places.'
+    )
     .optional(),
 });
 
@@ -94,6 +104,62 @@ export const ChequePaymentSchema = z.object({
    
 });
 
+export const OnlineNeftPaymentSchema = z.object({
+  bookingId: z.string().min(1, 'Booking ID is required.'),
+  paymentType: z
+    .string()
+    .transform((val) => val.toUpperCase())
+    .refine((val) => ['FULL', 'PARTIAL'].includes(val), {
+      message: 'Invalid payment type',
+    })
+    .optional()
+    .default('FULL'),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive('Online NEFT payment amount must be greater than zero.')
+    .refine(
+      (amount) => Number.isSafeInteger(amount * 100),
+      'Online NEFT amount must have at most two decimal places.'
+    ),
+  bankName: z.string().trim().min(1, 'Bank & branch name is required.'),
+  neftDate: z
+    .string()
+    .min(1, 'NEFT date is required')
+    .regex(
+      /^\d{4}-\d{2}-\d{2}$/,
+      'NEFT date must be in YYYY-MM-DD format'
+    )
+    .refine((val) => {
+      const date = new Date(`${val}T00:00:00.000Z`);
+      return (
+        !Number.isNaN(date.getTime()) &&
+        date.toISOString().slice(0, 10) === val
+      );
+    }, 'Invalid NEFT date')
+    .refine((val) => {
+      const today = new Date().toISOString().slice(0, 10);
+      return val <= today;
+    }, 'NEFT date cannot be in the future'),
+  referenceNote: z.string().trim().optional(),
+  nextDueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Next due date must be in YYYY-MM-DD format.')
+    .optional(),
+    hasTds: z.boolean().optional(),
+  tdsAmount: z.coerce
+    .number()
+    .finite()
+    .min(0, 'TDS amount cannot be negative.')
+    .refine(
+      (val) => Number.isSafeInteger(val * 100),
+      'TDS amount must have at most two decimal places.'
+    )
+    .optional(),
+});
+
+export type OnlineNeftPaymentInput = z.infer<typeof OnlineNeftPaymentSchema>;
+
 export type ChequePaymentInput = z.infer<typeof ChequePaymentSchema>;
 
-export type VerifyChequeInput = z.infer<typeof VerifyChequeSchema>;
+export type VerifyChequeInput = z.infer<typeof VerifyChequeAndOnlineNeftSchema>;

@@ -14,7 +14,7 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
 import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
-import { ChequeVerificationModal } from '@/features/payments/components/ChequeVerificationModal';
+import { ChequeAndNeftVerificationModal } from '@/features/payments/components/ChequeAndNeftVerificationModal';
 import { useAuthStore } from '../../../stores/authStore';
 
 export const AdminPaymentsPage: React.FC = () => {
@@ -535,8 +535,11 @@ export const AdminPaymentsPage: React.FC = () => {
                                 <span className="font-mono text-[10px] text-purple-600 dark:text-purple-400 block mt-0.5 font-semibold" title="Cheque Details">
                                   {p.chequeNumber ? `Cheque #${p.chequeNumber}` : 'Cheque Deposit'}
                                   {p.chequeDate ? ` • ${formatDisplayDate(p.chequeDate)}` : ''}
-                                </span>
-                              ) : p.status === 'PENDING' ? (
+                                </span>) :(p.paymentMode === 'ONLINE_NEFT' || p.paymentMethod?.includes('ONLINE_NEFT')) ? (
+                                <span className="text-[10px] text-teal-600 dark:text-teal-400 block mt-0.5 font-semibold" title="Online NEFT Deposit">
+                                  Txn: NEFT Deposit
+                                </span>)
+                                : p.status === 'PENDING' ? (
                                 <span className="text-[10px] text-amber-600 dark:text-amber-400 block mt-0.5 font-medium italic" title="Customer opened checkout but has not completed payment yet">
                                   Txn: Pending Checkout
                                 </span>
@@ -1039,7 +1042,7 @@ export const AdminPaymentsPage: React.FC = () => {
         </div>
       </Modal>
       {/* Cheque Action Modal */}
-      <ChequeVerificationModal
+      <ChequeAndNeftVerificationModal
         isOpen={!!chequeActionModal}
         payment={chequeActionModal?.payment}
         action={chequeActionModal?.action || 'VERIFY'}

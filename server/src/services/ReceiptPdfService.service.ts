@@ -550,6 +550,14 @@ static buildDocDefinition(data: ReceiptPdfData): TDocumentDefinitions {
         margin: [26, 26, 26, 0],
         columns: [signature('SIGNATORY'), { width: '*', text: '' }, signature('SIGNATORY')],
       },
+      {
+        text: '***This is a system-generated document. No signature is required.***',
+        fontSize: 9,
+        bold: true,
+        color: '#334155',
+        alignment: 'center',
+        margin: [0, 8, 0, 0],
+      },
     ],
   };
 

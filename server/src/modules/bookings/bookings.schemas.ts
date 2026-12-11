@@ -136,6 +136,16 @@ export const CreateBookingSchema = z.object({
           const today = new Date().toISOString().slice(0, 10);
           return val <= today;
         }, 'NEFT date cannot be in the future'),
+        tdsAmount: z.coerce
+        .number()
+        .finite()
+        .min(0, 'TDS amount cannot be negative')
+        .refine(
+          (val) => Number.isSafeInteger(val * 100),
+          'TDS amount must have at most two decimal places'
+        )
+        .optional(),
+        hasTds: z.boolean().optional(),
     })
     .optional(),
 }).superRefine((data, ctx) => {

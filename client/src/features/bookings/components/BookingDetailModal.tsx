@@ -97,6 +97,8 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
         : 0)
   );
   const balanceDue = Number(currentBooking.balanceAmount ?? Math.max(0, grandTotal - paidAmount));
+  const tdsAmount = Number(currentBooking.tdsAmount || 0);
+  const netAfterTds = Math.max(0, grandTotal - tdsAmount);
   const isFullyPaid =
     currentBooking.status !== 'CANCELLED' &&
     currentBooking.status !== 'EXPIRED' &&
@@ -315,6 +317,16 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                   </div>
                 </div>
               </div>
+              {isAdminOrStaff && tdsAmount > 0 && (
+                <div className="p-2.5 bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/60 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-teal-800 dark:text-teal-300">
+                    TDS Deducted: <span className="font-mono">₹{tdsAmount.toLocaleString('en-IN')}</span>
+                  </span>
+                  <span className="font-extrabold text-[#012970] dark:text-blue-300">
+                    Net Amount (After TDS): <span className="font-mono">₹{netAfterTds.toLocaleString('en-IN')}</span>
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Payment Transactions & Audit History */}
@@ -426,8 +438,10 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                           <div>
                             <span className="text-slate-400 block text-[10px]">Method / Provider:</span>
                             <span className="font-semibold text-slate-800 dark:text-slate-200 block">
-                              {p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')
-                               ? 'CHEQUE • Offline / In-Person'
+                                                          {p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')
+                                ? 'CHEQUE • Offline / In-Person'
+                                : p.paymentMode === 'ONLINE_NEFT' || p.paymentMethod?.includes('ONLINE_NEFT')
+                                ? 'ONLINE NEFT • Bank Transfer'
                                 : p.paymentMode === 'CASH' || p.provider === 'OFFLINE_ADMIN'
                                 ? 'CASH • Offline / In-Person'
                                 : `${p.provider || 'RAZORPAY'} • ${p.paymentMethod || 'UPI / Gateway'}`}
@@ -439,6 +453,8 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                               {p.transactionId || p.razorpayPaymentId || (
                                 p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')
                                   ? (p.chequeNumber ? `Cheque #${p.chequeNumber}${p.bankName ? ` (${p.bankName})` : ''}` : 'Cheque Clearance Pending')
+                                  : p.paymentMode === 'ONLINE_NEFT' || p.paymentMethod?.includes('ONLINE_NEFT')
+                                  ? (p.bankName ? `NEFT (${p.bankName})` : 'Online NEFT Transfer')
                                   : p.paymentMode === 'CASH' || p.provider === 'OFFLINE_ADMIN'
                                   ? 'Cash Collection'
                                   : p.status === 'CANCELLED'
@@ -448,6 +464,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                                   : '-'
                               )}
                             </span>
+                            
                           </div>
                           <div>
                             <span className="text-slate-400 block text-[10px]">

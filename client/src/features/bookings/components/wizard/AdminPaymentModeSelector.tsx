@@ -11,6 +11,7 @@ interface AdminPaymentModeSelectorProps {
   onChangeChequeDetails: (details: ChequeDetails) => void;
   onlineNeftDetails: OnlineNeftDetails
   onChangeOnlineNeftDetails: (details: OnlineNeftDetails) => void
+  maxTdsAmount?: number;
   disabled?: boolean;
 }
 
@@ -21,8 +22,10 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
   onChangeChequeDetails,
   onlineNeftDetails,
   onChangeOnlineNeftDetails,
+  maxTdsAmount,
   // cashDetails,
   // onChangeCashDetails,
+  
   disabled = false,
 }) => {
   const today = new Date();
@@ -52,7 +55,7 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
       </div>
 
       {/* 3 Main Mode Selection Cards */}
-       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {/* 1. ONLINE GATEWAY */}
         <div
           role="button"
@@ -353,6 +356,76 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
                 className="w-full mt-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
             </div>
+                      {/* 3. TDS Deduction Checkbox & Number-only Input */}
+          <div className="pt-2 border-t border-teal-200/70 dark:border-teal-800/50 space-y-2.5 sm:col-span-2">
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={Boolean(onlineNeftDetails.hasTds)}
+                disabled={disabled}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  onChangeOnlineNeftDetails({
+                    ...onlineNeftDetails,
+                    hasTds: checked,
+                    tdsAmount: checked ? onlineNeftDetails.tdsAmount || 0 : 0,
+                  });
+                }}
+                className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                TDS Deduction
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                (Client deducted TDS from total)
+              </span>
+            </label>
+
+            {onlineNeftDetails.hasTds && (
+              <div className="space-y-1">
+                <label
+                  htmlFor="neftTdsAmount"
+                  className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1"
+                >
+                  TDS Amount (₹) <span className="text-red-500">*</span>
+                  {typeof maxTdsAmount === 'number' && maxTdsAmount > 0 && (
+                    <span className="text-[10px] font-normal text-slate-500 ml-1">
+                      (Must be less than ₹{maxTdsAmount.toLocaleString('en-IN')})
+                    </span>
+                  )}
+                </label>
+                <div className="relative max-w-xs">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
+                    ₹
+                  </span>
+                  <input
+                    id="neftTdsAmount"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="e.g. 2000"
+                    value={onlineNeftDetails.tdsAmount ? String(onlineNeftDetails.tdsAmount) : ''}
+                    disabled={disabled}
+                    onChange={(e) => {
+                      // Allow numbers only
+                      const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
+                      const num = digitsOnly ? Number(digitsOnly) : 0;
+                      onChangeOnlineNeftDetails({
+                        ...onlineNeftDetails,
+                        tdsAmount: num,
+                      });
+                    }}
+                    className="w-full pl-7 pr-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+                {typeof maxTdsAmount === 'number' &&
+                  (onlineNeftDetails.tdsAmount || 0) >= maxTdsAmount && (
+                    <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                      TDS amount must be less than ₹{maxTdsAmount.toLocaleString('en-IN')}.
+                    </p>
+                  )}
+              </div>
+            )}
+          </div>
           </div>
 
           <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">

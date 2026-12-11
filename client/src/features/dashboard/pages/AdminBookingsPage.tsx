@@ -364,6 +364,9 @@ export const AdminBookingsPage: React.FC = () => {
                           const grandTotal = Number(b.grandTotal || 0);
                           const paidAmount = Number(b.paidAmount || (b.paymentStatus === 'PAID' || b.paymentStatus === 'PAID_FULL' ? grandTotal : 0));
                           const balanceDue = Number(b.balanceAmount ?? Math.max(0, grandTotal - paidAmount));
+                          const tdsAmount = Number(b.tdsAmount || 0);
+                          const netAfterTds = Math.max(0, grandTotal - tdsAmount);
+                          const canViewTds = Boolean(user && ['SUPERADMIN', 'ADMIN', 'STAFF'].includes(user.role));
                           return (
                             <div>
                               <span className="font-mono font-extrabold text-slate-900 dark:text-slate-100 block">
@@ -379,6 +382,11 @@ export const AdminBookingsPage: React.FC = () => {
                               ) : (
                                 <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block mt-0.5 font-semibold">
                                   Settled
+                                </span>
+                              )}
+                              {canViewTds && tdsAmount > 0 && (
+                                <span className="text-[10px] text-teal-700 dark:text-teal-300 font-mono font-semibold block mt-0.5">
+                                  TDS: ₹{tdsAmount.toLocaleString()} • Net: ₹{netAfterTds.toLocaleString()}
                                 </span>
                               )}
                             </div>

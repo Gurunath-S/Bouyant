@@ -97,6 +97,32 @@ export const paymentService = {
     });
     return res?.data?.data || res?.data || res;
   },
+recordNeftPayment: async (payload: {
+    bookingId: string;
+    amount: number;
+    onlineNeftDetails: {
+      bankName: string;
+      neftDate: string;
+      hasTds?: boolean;
+      tdsAmount?: number;
+    };
+    referenceNote?: string;
+    nextDueDate?: string;
+    paymentType?: string;
+  }) => {
+    const res: any = await apiClient.post('/payments/neft', {
+      bookingId: payload.bookingId,
+      amount: payload.amount,
+      bankName: payload.onlineNeftDetails.bankName,
+      neftDate: payload.onlineNeftDetails.neftDate,
+      referenceNote: payload.referenceNote,
+      nextDueDate: payload.nextDueDate,
+      paymentType: payload.paymentType,
+      hasTds: payload.onlineNeftDetails.hasTds,
+      tdsAmount: payload.onlineNeftDetails.tdsAmount,
+    });
+    return res?.data?.data || res?.data || res;
+  },
 };
 
 

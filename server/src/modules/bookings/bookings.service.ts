@@ -226,24 +226,24 @@ export class BookingsService {
     paymentAmount: Prisma.Decimal
   ) {
 
-    const isFullPayment = paymentAmount.equals(new Prisma.Decimal(booking.grandTotal.toString()));
+    // const isFullPayment = paymentAmount.equals(new Prisma.Decimal(booking.grandTotal.toString()));
 
-    // 1. Full Payment na direct-ah booking-oda exact values edukkurom (No paise mismatch)
-    // 2. Partial Payment na nearest rupee-ku round-off pannurom
-    const totalAmount = isFullPayment
-      ? new Prisma.Decimal(booking.totalAmount.toString())
-      : new Prisma.Decimal(Math.round(paymentAmount.div(new Prisma.Decimal(1.18)).toNumber()));
+    // // 1. Full Payment na direct-ah booking-oda exact values edukkurom (No paise mismatch)
+    // // 2. Partial Payment na nearest rupee-ku round-off pannurom
+    // const totalAmount = isFullPayment
+    //   ? new Prisma.Decimal(booking.totalAmount.toString())
+    //   : new Prisma.Decimal(Math.round(paymentAmount.div(new Prisma.Decimal(1.18)).toNumber()));
 
-    const taxAmount = paymentAmount.minus(totalAmount);
-
+    // const taxAmount = paymentAmount.minus(totalAmount);
+    // Why are we setting `taxAmount` to `0` here? Previously, we stored the total amount and tax amount separately. But now, we need to store the actual payment amount, including GST, which is sent from the frontend.
 
     return await tx.receipt.create({
       data: {
 
         bookingId: booking.id,
         paymentId: payment.id,
-        totalAmount,
-        taxAmount,
+        totalAmount:paymentAmount,
+        taxAmount:0,
         grandTotal: paymentAmount,
       },
       include: {
@@ -1075,6 +1075,17 @@ export class BookingsService {
         'Invalid Online NEFT payment amount.'
       );
     }
+  const onlineNeftDetails = input.onlineNeftDetails;
+if (!onlineNeftDetails) {
+  throw ApiError.badRequest('Online Neft details are required for online Neft payments.');
+}
+
+const rawTds = Number(onlineNeftDetails.tdsAmount || 0);
+const tdsDecimal = new Prisma.Decimal(rawTds);
+
+if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
+  throw ApiError.badRequest('TDS amount must be less than the booking total.');
+}
 
     // IMPORTANT:
     // Cheque is not verified yet.
@@ -1199,13 +1210,7 @@ export class BookingsService {
             : '';
         const paymentMethod = `ONLINE_NEFT${attributionTag}`
         const paymentProvider = user?.role === 'STAFF' ? 'OFFLINE_STAFF' : 'OFFLINE_ADMIN';
-        const onlineNeftDetails = input.onlineNeftDetails;
-
-        if (!onlineNeftDetails) {
-          throw ApiError.badRequest(
-            'Online Neft details are required for online Neft payments.'
-          );
-        }
+       
 
         const payment = await tx.payment.create({
           data: {
@@ -1222,7 +1227,7 @@ export class BookingsService {
             provider: paymentProvider,
             paymentMethod: paymentMethod,
             paymentMode: PaymentMode.ONLINE_NEFT,
-
+            tdsAmount: tdsDecimal.gt(0) ? tdsDecimal : null,
             // Save cheque details
             
             bankName:onlineNeftDetails.bankName,
@@ -1358,18 +1363,25 @@ export class BookingsService {
     user: AuthenticatedRequest['user'],
     input: CreateBookingInput
   ) {
-    // 1. Calculate TOTAL booking base price
+    
+       // 1. Calculate TOTAL booking base price & full GST (50,000 + 9,000 = 59,000)
     const basePrice = stalls.reduce(
       (sum, stall) =>
         sum.add(new Prisma.Decimal(stall.price.toString())),
       new Prisma.Decimal(0)
     );
 
+    const taxRate = new Prisma.Decimal('0.18');
+    const bookingTaxAmount = new Prisma.Decimal(
+      Math.round(basePrice.mul(taxRate).toNumber())
+    );
+    const fullBookingTotal = basePrice.add(bookingTaxAmount);
+
     // --------------------------------------------------
-    // 2. Determine payment base amount (partial advance or full)
+    // 2. Determine payable amount before discount (Full = 59,000 | Partial = % of 59,000)
     // --------------------------------------------------
     const isPartial = input.paymentType === 'PARTIAL';
-    let paymentBaseAmount = basePrice;
+    let paymentBaseAmount = fullBookingTotal;
 
     if (isPartial) {
       if (input.percentage === undefined) {
@@ -1379,15 +1391,15 @@ export class BookingsService {
       }
 
       const percentage = new Prisma.Decimal(input.percentage);
-      const rawBase = basePrice
+      const rawPayable = fullBookingTotal
         .mul(percentage)
         .div(100)
         .toNumber();
-      paymentBaseAmount = new Prisma.Decimal(Math.round(rawBase));
+      paymentBaseAmount = new Prisma.Decimal(Math.round(rawPayable));
     }
 
     // --------------------------------------------------
-    // 3. Check discount permission and calculate on payable base
+    // 3. Check discount permission and calculate on payable amount (post-GST)
     // --------------------------------------------------
     const canApplyDiscount = [
       'ADMIN',
@@ -1428,7 +1440,7 @@ export class BookingsService {
       } else {
         if (rawDiscount.gte(paymentBaseAmount)) {
           throw ApiError.badRequest(
-            'Discount cannot be greater than or equal to the payable base amount.'
+            'Discount cannot be greater than or equal to the payable amount.'
           );
         }
         discountAmount = rawDiscount;
@@ -1436,25 +1448,20 @@ export class BookingsService {
     }
 
     // --------------------------------------------------
-    // 4. Tax and Current Payable Calculation
+    // 4. Final Payable Today & Remaining Balance
     // --------------------------------------------------
-    const taxRate = new Prisma.Decimal('0.18');
-
     const discountedAmount = paymentBaseAmount.sub(discountAmount);
-    const rawTax = discountedAmount.mul(taxRate).toNumber();
-    const taxAmount = new Prisma.Decimal(Math.round(rawTax));
-    const payableAmount = discountedAmount.add(taxAmount);
+    const taxAmount = new Prisma.Decimal(0);
+    const payableAmount = discountedAmount;
 
     // --------------------------------------------------
     // 5. Full booking values & Remaining balance
     // --------------------------------------------------
-    const unpaidBase = isPartial ? basePrice.sub(paymentBaseAmount) : new Prisma.Decimal(0);
-    const rawUnpaidTax = unpaidBase.mul(taxRate).toNumber();
-    const unpaidTax = new Prisma.Decimal(Math.round(rawUnpaidTax));
-    const remainingBalance = unpaidBase.add(unpaidTax);
+    const remainingBalance = isPartial
+      ? fullBookingTotal.sub(paymentBaseAmount)
+      : new Prisma.Decimal(0);
 
-    const discountedBookingAmount = basePrice.sub(discountAmount);
-    const bookingTaxAmount = taxAmount.add(unpaidTax);
+    const discountedBookingAmount = fullBookingTotal.sub(discountAmount);
     const grandTotal = payableAmount.add(remainingBalance);
 
     return {
@@ -2676,6 +2683,8 @@ export class BookingsService {
                     OR: [
                       { paymentMode: 'CHEQUE' },
                       { paymentMethod: { startsWith: 'CHEQUE' } },
+                      { paymentMode: 'ONLINE_NEFT' },
+                      { paymentMethod: { startsWith: 'ONLINE_NEFT' } },
                     ],
                   },
                 },
@@ -2707,6 +2716,18 @@ export class BookingsService {
           },
         });
       }
+      else if (paymentMethod === 'ONLINE_NEFT') {
+          andConditions.push({
+            payments: {
+              some: {
+                OR: [
+                  { paymentMode: 'ONLINE_NEFT' },
+                  { paymentMethod: { startsWith: 'ONLINE_NEFT' } },
+                ],
+              },
+            },
+          });
+       }
     }
     if (exhibitionId && exhibitionId !== 'ALL') {
       andConditions.push({ exhibitionId });

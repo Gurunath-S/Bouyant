@@ -36,6 +36,8 @@ export interface ChequeDetails {
 export interface OnlineNeftDetails {
   bankName: string;
   neftDate: string;
+  hasTds?: boolean;
+  tdsAmount?: number;
 }
 export interface User {
   id: string;
@@ -193,6 +195,7 @@ export interface Booking {
   taxAmount: number | string;
   discountAmount?: number | string;
   discountType?: string | null;
+  tdsAmount?: number | string;
   grandTotal: number | string;
   paidAmount?: number | string;
   balanceAmount?: number | string;
@@ -250,6 +253,7 @@ export interface Payment {
   paymentMethod?: string;
   paymentMode?: string;
   neftDate?: string;
+  tdsAmount?: number | string;
   installmentType?: string;
   chequeNumber?: string;
   bankName?: string;

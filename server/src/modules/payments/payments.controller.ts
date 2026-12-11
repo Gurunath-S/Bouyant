@@ -198,5 +198,35 @@ export class PaymentsController {
     });
   }
 
+    /**
+   * Admin / Staff records offline Online NEFT for remaining balance
+   */
+  static async recordNeftPayment(req: AuthenticatedRequest, res: Response) {
+    if (!req.user) {
+      throw ApiError.unauthorized('Authentication is required.');
+    }
+
+    const { bookingId, amount, bankName, neftDate, referenceNote, nextDueDate, paymentType, hasTds, tdsAmount } = req.body;
+
+    const result = await PaymentsService.recordBalanceNeftPayment({
+      bookingId,
+      amount,
+      bankName,
+      neftDate,
+      referenceNote,
+      nextDueDate,
+      user: req.user,
+      paymentType,
+       hasTds,
+       tdsAmount,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: result.message,
+      data: result.data,
+    });
+  }
+
 }
 

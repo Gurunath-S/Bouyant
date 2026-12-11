@@ -1083,6 +1083,14 @@ export class ContractPdfService {
             },
           ],
         },
+        {
+          text: '***This is a system-generated document. No signature is required.***',
+          fontSize: 9,
+          bold: true,
+          color: '#334155',
+          alignment: 'center',
+          margin: [0, 8, 0, 0],
+        },
 
         // =================== PAGE 2 (OVERLEAF TERMS) ===================
         {
