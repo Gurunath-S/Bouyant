@@ -1,5 +1,5 @@
 import { apiClient } from '../api/apiClient';
-import { Booking,PaymentExecutionMethod,ChequeDetails} from '../../types';
+import { Booking,PaymentExecutionMethod,ChequeDetails,OnlineNeftDetails} from '../../types';
 
 export interface AdminBookingPayload {
   exhibitionId: string;
@@ -33,6 +33,7 @@ export interface CreateBookingPayload {
   paymentMethod?: string;
   paymentMode?: PaymentExecutionMethod;
   chequeDetails?: ChequeDetails;
+  onlineNeftDetails?: OnlineNeftDetails;
   notes?: string;
   paymentReminderDate?: string | null;
   referenceNote?: string; 
@@ -60,7 +61,7 @@ export interface ContractPreviewPdfPayload {
   stallIds: string[];
   paymentType: 'FULL' | 'PARTIAL';
   partialPercentage?: number;
-  paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE';
+  paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE'| 'ONLINE_NEFT' ;
   chequeDetails?: ChequeDetails;
   discountAmount?: number;
   discountType?: 'AMOUNT' | 'PERCENT';

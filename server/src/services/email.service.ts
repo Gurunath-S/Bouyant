@@ -140,6 +140,12 @@ export interface BookingConfirmationEmailPayload {
     chequeDate: string;
   };
   isRejectedCheque?:boolean
+  isPendingNeft?: boolean;
+  neftDetails?: {
+    bankName: string;
+    neftDate: string;
+  };
+  isRejectedNeft?: boolean;
   rejectionReason?:string
   nextPaymentDate?: Date | string | null;
 }
@@ -178,6 +184,12 @@ export interface PaymentAdminEmailPayload {
     chequeDate: string;
   },
   isRejectedCheque?:boolean,
+    isPendingNeft?: boolean;
+   neftDetails?: {
+    bankName: string;
+    neftDate: string;
+  };
+  isRejectedNeft?: boolean;
   rejectionReason?:string,
   nextPaymentDate?: Date | string | null;
 }
@@ -283,17 +295,52 @@ export class EmailService {
       </div>
     `;
   }
+    private static renderNeftDetailsBox(neftDetails?: {
+    bankName: string;
+    neftDate: string;
+  }, amount?: number): string {
+    if (!neftDetails) return '';
+
+    return `
+      <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:12px; padding:18px; margin:20px 0;">
+        <h4 style="margin:0 0 12px 0; color:#0f766e; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.6px; border-bottom:1px solid #ccfbf1; padding-bottom:6px;">
+          🏦 Online NEFT Transfer Details
+        </h4>
+        <table class="mobile-table" width="100%" cellpadding="4" cellspacing="0" style="font-size:13px;">
+          <tr>
+            <td style="color:#0f766e; font-weight:600; width:45%;">Bank & Branch</td>
+            <td align="right" style="color:#134e4a; font-weight:700; width:55%;">${escapeHtml(neftDetails.bankName)}</td>
+          </tr>
+          ${neftDetails.neftDate ? `
+          <tr>
+            <td style="color:#0f766e; font-weight:600;">NEFT Transfer Date</td>
+            <td align="right" style="color:#134e4a; font-weight:700;">${escapeHtml(formatDateDMY(neftDetails.neftDate))}</td>
+          </tr>` : ''}
+          ${amount ? `
+          <tr>
+            <td style="color:#0f766e; font-weight:600;">NEFT Amount</td>
+            <td align="right" style="color:#0f766e; font-weight:800; font-size:14px;">₹${this.formatINR(amount)}</td>
+          </tr>` : ''}
+        </table>
+      </div>
+    `;
+  }
 
   static async sendBookingConfirmationEmail(payload: BookingConfirmationEmailPayload) {
     const isPartialPayment = payload.remainingBalance > 0;
     const isBalancePayment = Boolean(payload.isBalancePayment);
     const isPendingCheque = Boolean(payload.isPendingCheque);
     const isRejectedCheque = Boolean(payload.isRejectedCheque);
-
-       const emailSubject = isRejectedCheque
+    const isPendingNeft = Boolean(payload.isPendingNeft);
+    const isRejectedNeft = Boolean(payload.isRejectedNeft);
+    const emailSubject = isRejectedCheque
       ? `Action Required: Cheque Payment Rejected - ${payload.bookingReference} - ${payload.exhibitionTitle}`
+      : isRejectedNeft
+      ? `Action Required: Online NEFT Payment Rejected - ${payload.bookingReference} - ${payload.exhibitionTitle}`
       : isPendingCheque
       ? `Booking Received (Cheque Verification Pending) - ${payload.bookingReference}`
+      : isPendingNeft
+      ? `Booking Received (Online NEFT Verification Pending) - ${payload.bookingReference}`
       : isBalancePayment
       ? (isPartialPayment
           ? `Payment Received (Balance Pending) - ${payload.bookingReference}`
@@ -302,19 +349,27 @@ export class EmailService {
           ? `Booking Confirmed (Advance Payment) - ${payload.bookingReference}`
           : `Booking Confirmed - ${payload.bookingReference}`);
 
-        const headerTitle = isRejectedCheque
+         const headerTitle = isRejectedCheque
       ? 'Cheque Payment Rejected ⚠️'
+      : isRejectedNeft
+      ? 'Online NEFT Payment Rejected ⚠️'
       : isPendingCheque
       ? 'Cheque Verification Pending ⏳'
+      : isPendingNeft
+      ? 'Online NEFT Verification Pending ⏳'
       : isBalancePayment
       ? (isPartialPayment ? 'Payment Received 💳' : 'Payment Received — Fully Settled 🎉')
       : 'Booking Confirmed 🎉';
 
        // 👇 Inga isRejectedCheque FIRST add pannikonga:
-    const paymentText = isRejectedCheque
+        const paymentText = isRejectedCheque
       ? 'Payment Rejected (Cheque Bounced / Declined) ❌'
+      : isRejectedNeft
+      ? 'Payment Rejected (Online NEFT Declined) ❌'
       : isPendingCheque
       ? 'Cheque Deposit (Pending Verification) ⏳'
+      : isPendingNeft
+      ? 'Online NEFT Transfer (Pending Verification) ⏳'
       : isBalancePayment
       ? (isPartialPayment
           ? `Partial Balance Payment (${payload.paymentPercentage}% Paid)`
@@ -330,16 +385,20 @@ export class EmailService {
     const safeExhibitionTitle = escapeHtml(payload.exhibitionTitle);
     const safeBookingReference = escapeHtml(payload.bookingReference);
 
-   
- const introText = isRejectedCheque
-      ? `We regret to inform you that your cheque payment of <strong>₹${this.formatINR(payload.paymentAmount)}</strong> towards booking <strong>${safeBookingReference}</strong> for <strong>${safeExhibitionTitle}</strong> could not be cleared.<br/><br/><div style="padding:10px 14px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#b91c1c; font-size:13px;"><strong>Rejection Reason:</strong> ${escapeHtml(payload.rejectionReason || 'Cheque bounced or details mismatch')}<br/><br/><em>Please arrange an alternative payment method or contact exhibition support to secure your stall(s).</em></div>` 
- : isPendingCheque
+       const introText = isRejectedCheque
+      ? `We regret to inform you that your cheque payment of <strong>₹${this.formatINR(payload.paymentAmount)}</strong> towards booking <strong>${safeBookingReference}</strong> for <strong>${safeExhibitionTitle}</strong> could not be cleared.<br/><br/><div style="padding:10px 14px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#b91c1c; font-size:13px;"><strong>Rejection Reason:</strong> ${escapeHtml(payload.rejectionReason || 'Cheque bounced or details mismatch')}<br/><br/><em>Please arrange an alternative payment method or contact exhibition support to secure your stall(s).</em></div>`
+      : isRejectedNeft
+      ? `We regret to inform you that your Online NEFT payment of <strong>₹${this.formatINR(payload.paymentAmount)}</strong> towards booking <strong>${safeBookingReference}</strong> for <strong>${safeExhibitionTitle}</strong> could not be verified.<br/><br/><div style="padding:10px 14px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#b91c1c; font-size:13px;"><strong>Rejection Reason:</strong> ${escapeHtml(payload.rejectionReason || 'NEFT transfer not received or details mismatch')}<br/><br/><em>Please arrange an alternative payment method or contact exhibition support to secure your stall(s).</em></div>`
+      : isPendingCheque
       ? `Thank you for submitting your booking for <strong>${safeExhibitionTitle}</strong>. We have recorded your cheque deposit details. Your stall(s) have been reserved and will be officially confirmed upon clearance and verification by SuperAdmin.`
+      : isPendingNeft
+      ? `Thank you for submitting your booking for <strong>${safeExhibitionTitle}</strong>. We have recorded your Online NEFT transfer details. Your stall(s) have been reserved and will be officially confirmed upon verification by SuperAdmin.`
       : isBalancePayment
       ? (isPartialPayment
           ? `We have successfully received your installment/balance payment of <strong>₹${this.formatINR(payload.paymentAmount)}</strong> towards booking <strong>${safeBookingReference}</strong> for <strong>${safeExhibitionTitle}</strong>. Your updated payment summary and remaining balance are detailed below.`
           : `We have successfully received your final balance payment of <strong>₹${this.formatINR(payload.paymentAmount)}</strong> towards booking <strong>${safeBookingReference}</strong> for <strong>${safeExhibitionTitle}</strong>. Your booking is now <strong>fully settled and confirmed</strong>.`)
       : `Thank you for reserving stall(s) at <strong>${safeExhibitionTitle}</strong>. Your payment has been successfully processed and your reservation is confirmed.`;
+ 
     const html = `
       <!DOCTYPE html>
       <html>
@@ -369,6 +428,7 @@ export class EmailService {
                 ${introText}
               </p>
               ${this.renderChequeDetailsBox(payload.chequeDetails, payload.paymentAmount)}
+              ${this.renderNeftDetailsBox(payload.neftDetails, payload.paymentAmount)}
               <!-- BOOKING SUMMARY BOX -->
               <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:20px; margin-bottom:24px;">
                 <h3 style="font-size:12px; font-weight:800; color:#012970; text-transform:uppercase; letter-spacing:0.8px; margin:0 0 14px; border-bottom:1px solid #cbd5e1; padding-bottom:8px;">
@@ -405,21 +465,21 @@ export class EmailService {
                       ${escapeHtml(payload.paymentMode || 'Not specified')}
                     </td>
                   </tr>
-                                    <!-- 1. ACTUAL AMOUNT PAID ROW -->
+                  <!-- 1. ACTUAL AMOUNT PAID ROW -->
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">
-                      ${isRejectedCheque ? 'Actual Amount Paid' : isBalancePayment ? 'Amount Paid (This Payment)' : 'Amount Paid'}
+                      ${(isRejectedCheque || isRejectedNeft) ? 'Actual Amount Paid' : isBalancePayment ? 'Amount Paid (This Payment)' : 'Amount Paid'}
                     </td>
-                    <td align="right" style="color:${isRejectedCheque ? '#475569' : '#059669'}; font-weight:800; font-size:14px; vertical-align:top;">
-                      ₹${this.formatINR(isRejectedCheque ? (payload.totalPaidAmount ?? 0) : payload.paymentAmount)}
+                    <td align="right" style="color:${(isRejectedCheque || isRejectedNeft) ? '#475569' : '#059669'}; font-weight:800; font-size:14px; vertical-align:top;">
+                      ₹${this.formatINR((isRejectedCheque || isRejectedNeft) ? (payload.totalPaidAmount ?? 0) : payload.paymentAmount)}
                     </td>
                   </tr>
 
-                  <!-- 2. REJECTED CHEQUE AMOUNT ROW (Only if Rejected) -->
-                  ${isRejectedCheque ? `
+                  <!-- 2. REJECTED OFFLINE AMOUNT ROW (Only if Rejected) -->
+                  ${(isRejectedCheque || isRejectedNeft) ? `
                   <tr>
                     <td style="color:#dc2626; font-weight:600; vertical-align:top;">
-                      Rejected Cheque Amount
+                      ${isRejectedNeft ? 'Rejected NEFT Amount' : 'Rejected Cheque Amount'}
                     </td>
                     <td align="right" style="color:#dc2626; font-weight:800; font-size:14px; vertical-align:top;">
                       - ₹${this.formatINR(payload.paymentAmount)}
@@ -465,9 +525,9 @@ export class EmailService {
                   <tr>
                     <td style="color:#64748b; font-weight:500; vertical-align:top;">Invoice Number</td>
                     <td align="right" style="color:#0f172a; font-weight:700; font-family:monospace; vertical-align:top;">
-                      ${isRejectedCheque 
+                      ${(isRejectedCheque || isRejectedNeft)
                         ? '<span style="color:#dc2626; font-weight:600;">Not Generated (Payment Rejected)</span>' 
-                        : isPendingCheque 
+                        : (isPendingCheque || isPendingNeft)
                         ? 'Pending Verification' 
                         : isPartialPayment
                         ? '<span style="color:#d97706; font-weight:600;">Issued Upon Full Payment</span>'
@@ -523,7 +583,7 @@ export class EmailService {
               <p style="padding:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:13px; color:#64748b; margin:0; text-align:center;">
                 ${payload.pdfBuffer
                   ? '📄 Your official Tax Invoice PDF is attached to this email.'
-                  : isPartialPayment || isPendingCheque || isRejectedCheque
+                  : isPartialPayment || isPendingCheque || isPendingNeft || isRejectedCheque || isRejectedNeft
                   ? 'ℹ️ Your official Tax Invoice PDF will be generated and emailed once full payment is completed.'
                   : 'You can download your official Tax Invoice PDF directly from your user dashboard.'}
               </p>
@@ -580,15 +640,21 @@ export class EmailService {
   static async sendPaymentAdminEmail(payload: PaymentAdminEmailPayload) {
     if (!payload.notificationEmails || payload.notificationEmails.length === 0) return true;
     const isPendingCheque = Boolean(payload.isPendingCheque);
+    const isPendingNeft = Boolean(payload.isPendingNeft);
     console.log(`📢 [EMAIL SERVICE] Sending admin payment alert to: ${payload.notificationEmails.join(', ')}`);
    const isRejectedCheque = Boolean(payload.isRejectedCheque);
+   const isRejectedNeft = Boolean(payload.isRejectedNeft);
    
     const isPartialPayment = payload.remainingBalance > 0;
-       // 👇 Admin email-layum isRejectedCheque first check:
+       // 👇 Admin email-layum isRejectedCheque / isRejectedNeft first check:
     const paymentStatusText = isRejectedCheque
       ? 'Cheque Payment Rejected ❌'
+      : isRejectedNeft
+      ? 'Online NEFT Payment Rejected ❌'
       : isPendingCheque
       ? 'Cheque Verification Required (Pending) ⏳'
+      : isPendingNeft
+      ? 'Online NEFT Verification Required (Pending) ⏳'
       : isPartialPayment
       ? `Partial Payment (${payload.paymentPercentage}%)`
       : 'Full Payment (100%)';
@@ -602,14 +668,22 @@ export class EmailService {
     const safeGstNumber = payload.gstNumber ? escapeHtml(payload.gstNumber) : '';
     const adminHeaderTitle = isRejectedCheque
       ? 'Cheque Payment Rejected ❌'
+      : isRejectedNeft
+      ? 'Online NEFT Payment Rejected ❌'
       : isPendingCheque
       ? 'Cheque Deposit Received ⏳'
+      : isPendingNeft
+      ? 'Online NEFT Transfer Received ⏳'
       : 'New Payment Received 💳';
     // 👇 3. Dynamic Admin Intro Text
     const adminIntroText = isRejectedCheque
       ? `The cheque payment for stall booking <strong>${safeBookingReference}</strong> by <strong>${safeCompanyName}</strong> has been <strong>REJECTED</strong> in the system.<br/><br/><div style="padding:10px 14px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#b91c1c; font-size:13px;"><strong>Reason:</strong> ${escapeHtml(payload.rejectionReason || 'Cheque bounced or invalid details')}</div>`
+      : isRejectedNeft
+      ? `The Online NEFT payment for stall booking <strong>${safeBookingReference}</strong> by <strong>${safeCompanyName}</strong> has been <strong>REJECTED</strong> in the system.<br/><br/><div style="padding:10px 14px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#b91c1c; font-size:13px;"><strong>Reason:</strong> ${escapeHtml(payload.rejectionReason || 'NEFT transfer not received or invalid details')}</div>`
       : isPendingCheque
       ? `A new booking has requested payment via <strong>Cheque</strong> for booking <strong>${safeBookingReference}</strong> in <strong>${safeExhibitionTitle}</strong>. Please verify the funds clearance in your bank account and approve it in the SuperAdmin Payments dashboard.`
+      : isPendingNeft
+      ? `A new booking has requested payment via <strong>Online NEFT</strong> for booking <strong>${safeBookingReference}</strong> in <strong>${safeExhibitionTitle}</strong>. Please verify the funds receipt in your bank account and approve it in the SuperAdmin Payments dashboard.`
       : `A new payment has been processed for stall booking <strong>${safeBookingReference}</strong> in <strong>${safeExhibitionTitle}</strong>.`;
 
     const html = `
@@ -669,6 +743,7 @@ export class EmailService {
                 </table>
               </div>
                  ${this.renderChequeDetailsBox(payload.chequeDetails, payload.paymentAmount)}
+                 ${this.renderNeftDetailsBox(payload.neftDetails, payload.paymentAmount)}
               <!-- TRANSACTION & STALL DETAILS -->
               <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:18px; margin-bottom:20px;">
                 <h3 style="font-size:11px; font-weight:800; color:#4338ca; text-transform:uppercase; letter-spacing:0.8px; margin:0 0 12px; border-bottom:1px solid #cbd5e1; padding-bottom:6px;">TRANSACTION & STALL DETAILS</h3>
@@ -770,8 +845,12 @@ export class EmailService {
 
     const adminSubject = isRejectedCheque
       ? `Alert: Cheque Payment Rejected - ${payload.companyName} (${payload.bookingReference}) - ${payload.exhibitionTitle}`
+      : isRejectedNeft
+      ? `Alert: Online NEFT Payment Rejected - ${payload.companyName} (${payload.bookingReference}) - ${payload.exhibitionTitle}`
       : isPendingCheque
       ? `Action Required: Cheque Verification Pending - ${payload.companyName} (${payload.bookingReference}) - ${payload.exhibitionTitle}`
+      : isPendingNeft
+      ? `Action Required: Online NEFT Verification Pending - ${payload.companyName} (${payload.bookingReference}) - ${payload.exhibitionTitle}`
       : `Payment Received: ${payload.companyName} (${payload.bookingReference}) - ${payload.exhibitionTitle}`;
 
       await getEmailTransporter().sendMail({

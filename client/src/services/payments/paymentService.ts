@@ -64,12 +64,12 @@ export const paymentService = {
     return res?.data?.data || res?.data || res;
   },
     // SuperAdmin verify or reject offline cheque
-  verifyChequePayment: async (payload: {
+  verifyChequeAndNeft: async (payload: {
     paymentId: string;
-    status: 'CHEQUE_VERIFIED' | 'CHEQUE_REJECTED';
+    status: 'CHEQUE_VERIFIED' | 'CHEQUE_REJECTED' | 'NEFT_VERIFIED' | 'NEFT_REJECTED';
     rejectionReason?: string;
-  }) => {
-    const res: any = await apiClient.post('/payments/cheque-verify', payload);
+  }) => { 
+    const res: any = await apiClient.post('/payments/verifyChequeAndNeft', payload);
     return res?.data?.data || res?.data || res;
   },
 
@@ -94,6 +94,32 @@ export const paymentService = {
       referenceNote: payload.referenceNote,
       nextDueDate: payload.nextDueDate,
       paymentType:payload.paymentType
+    });
+    return res?.data?.data || res?.data || res;
+  },
+recordNeftPayment: async (payload: {
+    bookingId: string;
+    amount: number;
+    onlineNeftDetails: {
+      bankName: string;
+      neftDate: string;
+      hasTds?: boolean;
+      tdsAmount?: number;
+    };
+    referenceNote?: string;
+    nextDueDate?: string;
+    paymentType?: string;
+  }) => {
+    const res: any = await apiClient.post('/payments/neft', {
+      bookingId: payload.bookingId,
+      amount: payload.amount,
+      bankName: payload.onlineNeftDetails.bankName,
+      neftDate: payload.onlineNeftDetails.neftDate,
+      referenceNote: payload.referenceNote,
+      nextDueDate: payload.nextDueDate,
+      paymentType: payload.paymentType,
+      hasTds: payload.onlineNeftDetails.hasTds,
+      tdsAmount: payload.onlineNeftDetails.tdsAmount,
     });
     return res?.data?.data || res?.data || res;
   },

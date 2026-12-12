@@ -15,6 +15,7 @@ export type BookingStatus =
   | 'HELD'
   | 'PENDING_PAYMENT'
   | 'PENDING_CHEQUE_VERIFICATION'
+  | 'PENDING_ONLINE_NEFT_VERIFICATION'
   | 'CONFIRMED'
   | 'CANCELLED'
   | 'EXPIRED';
@@ -25,14 +26,19 @@ export type BookingPaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'REFUN
 
 export type InvoiceStatus = 'ISSUED' | 'PAID' | 'VOID';
 
-export type PaymentExecutionMethod = 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE';
+export type PaymentExecutionMethod = 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE'|'ONLINE_NEFT';
 
 export interface ChequeDetails {
   chequeNumber: string;
   bankName: string;
   chequeDate: string;
 }
-
+export interface OnlineNeftDetails {
+  bankName: string;
+  neftDate: string;
+  hasTds?: boolean;
+  tdsAmount?: number;
+}
 export interface User {
   id: string;
   email: string;
@@ -189,6 +195,7 @@ export interface Booking {
   taxAmount: number | string;
   discountAmount?: number | string;
   discountType?: string | null;
+  tdsAmount?: number | string;
   grandTotal: number | string;
   paidAmount?: number | string;
   balanceAmount?: number | string;
@@ -245,6 +252,8 @@ export interface Payment {
   razorpayOrderId?: string;
   paymentMethod?: string;
   paymentMode?: string;
+  neftDate?: string;
+  tdsAmount?: number | string;
   installmentType?: string;
   chequeNumber?: string;
   bankName?: string;
@@ -437,6 +446,8 @@ export interface ReportOverviewData {
   eventScoped?: boolean;
   totalRevenue?: number;
   actualPaymentsReceived?: number;
+  totalTdsDeducted?: number;
+  netPaymentsReceivedAfterTds?: number;
   totalBookingValue?: number;
   outstandingBalance?: number;
   cancelledBookingValue?: number;

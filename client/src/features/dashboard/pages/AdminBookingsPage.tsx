@@ -207,6 +207,7 @@ export const AdminBookingsPage: React.FC = () => {
               <option value="CONFIRMED">Confirmed</option>
               <option value="PENDING_PAYMENT">Pending Payment</option>
               <option value="PENDING_CHEQUE_VERIFICATION">Cheque Verification Pending</option>
+              <option value="PENDING_ONLINE_NEFT_VERIFICATION">Online NEFT Verification Pending</option>
               <option value="CANCELLED">Cancelled</option>
             </select>
 
@@ -233,7 +234,7 @@ export const AdminBookingsPage: React.FC = () => {
               <option value="ONLINE">Online (Razorpay)</option>
               <option value="CASH">Cash Deposit</option>
               <option value="CHEQUE">Cheque</option>
-
+              <option value="ONLINE_NEFT">Online NEFT</option>
             </select>
               {(isSuperAdmin || isAdmin) && (
               <select
@@ -363,6 +364,9 @@ export const AdminBookingsPage: React.FC = () => {
                           const grandTotal = Number(b.grandTotal || 0);
                           const paidAmount = Number(b.paidAmount || (b.paymentStatus === 'PAID' || b.paymentStatus === 'PAID_FULL' ? grandTotal : 0));
                           const balanceDue = Number(b.balanceAmount ?? Math.max(0, grandTotal - paidAmount));
+                          const tdsAmount = Number(b.tdsAmount || 0);
+                          const netAfterTds = Math.max(0, grandTotal - tdsAmount);
+                          const canViewTds = Boolean(user && ['SUPERADMIN', 'ADMIN', 'STAFF'].includes(user.role));
                           return (
                             <div>
                               <span className="font-mono font-extrabold text-slate-900 dark:text-slate-100 block">
@@ -378,6 +382,11 @@ export const AdminBookingsPage: React.FC = () => {
                               ) : (
                                 <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block mt-0.5 font-semibold">
                                   Settled
+                                </span>
+                              )}
+                              {canViewTds && tdsAmount > 0 && (
+                                <span className="text-[10px] text-teal-700 dark:text-teal-300 font-mono font-semibold block mt-0.5">
+                                  TDS: ₹{tdsAmount.toLocaleString()} • Net: ₹{netAfterTds.toLocaleString()}
                                 </span>
                               )}
                             </div>
@@ -403,7 +412,7 @@ export const AdminBookingsPage: React.FC = () => {
                             const grandTotal = Number(b.grandTotal || 0);
                             const paidAmount = Number(b.paidAmount || (b.paymentStatus === 'PAID' || b.paymentStatus === 'PAID_FULL' ? grandTotal : 0));
                             const balanceDue = Number(b.balanceAmount ?? Math.max(0, grandTotal - paidAmount));
-                            const isEligible = b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && b.status !== 'PENDING_CHEQUE_VERIFICATION' && b.paymentStatus !== 'PAID' && b.paymentStatus !== 'PAID_FULL' && balanceDue > 0;
+                            const isEligible = b.status !== 'CANCELLED' && b.status !== 'EXPIRED' && b.status !== 'PENDING_CHEQUE_VERIFICATION'&& b.status !== 'PENDING_ONLINE_NEFT_VERIFICATION' && b.paymentStatus !== 'PAID' && b.paymentStatus !== 'PAID_FULL' && balanceDue > 0;
 
                             if (!isEligible) return null;
                             return (
@@ -466,7 +475,7 @@ export const AdminBookingsPage: React.FC = () => {
                           )}
 
                           {isSuperAdmin &&
-                            (b.paymentStatus === 'UNPAID' || b.status === 'CANCELLED' || b.status === 'EXPIRED') && (b.status!=="PENDING_CHEQUE_VERIFICATION")&&
+                            (b.paymentStatus === 'UNPAID' || b.status === 'CANCELLED' || b.status === 'EXPIRED') && (b.status!=="PENDING_CHEQUE_VERIFICATION")&& (b.status !== 'PENDING_ONLINE_NEFT_VERIFICATION')&&
                             Number(b.paidAmount || 0) <= 0 && (
                               <button
                                 type="button"

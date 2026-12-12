@@ -198,13 +198,13 @@ export class CompaniesService {
 
     // 1. Try atomic PostgreSQL sequence for zero-collision concurrent code allocation
     try {
-      const seqResult: any = await db.$queryRawUnsafe(`SELECT nextval('company_code_seq') as num;`);
+      const seqResult: any = await prisma.$queryRawUnsafe(`SELECT nextval('company_code_seq') as num;`);
       if (seqResult && seqResult.length > 0 && seqResult[0]?.num) {
         let seq = Number(seqResult[0].num);
         let candidate = `${prefix}${String(seq).padStart(3, '0')}`;
         // In the rare event of a pre-existing manual entry at this sequence number, increment safely
         while (await db.company.findUnique({ where: { companyCode: candidate } })) {
-          const nextValResult: any = await db.$queryRawUnsafe(`SELECT nextval('company_code_seq') as num;`);
+       const nextValResult: any = await prisma.$queryRawUnsafe(`SELECT nextval('company_code_seq') as num;`);     
           if (nextValResult?.[0]?.num) {
             seq = Number(nextValResult[0].num);
             candidate = `${prefix}${String(seq).padStart(3, '0')}`;
@@ -231,8 +231,10 @@ export class CompaniesService {
           }
         }
         await prisma.$executeRawUnsafe(`CREATE SEQUENCE IF NOT EXISTS company_code_seq START WITH ${Math.max(max + 1, 1)};`);
-        await prisma.$executeRawUnsafe(`SELECT setval('company_code_seq', ${Math.max(max, 1)});`);
-        const retryResult: any = await db.$queryRawUnsafe(`SELECT nextval('company_code_seq') as num;`);
+        if (max > 0) {
+            await prisma.$executeRawUnsafe(`SELECT setval('company_code_seq', ${max});`);
+        }
+        const retryResult: any = await prisma.$queryRawUnsafe(`SELECT nextval('company_code_seq') as num;`);
         if (retryResult?.[0]?.num) {
           const seq = Number(retryResult[0].num);
           return `${prefix}${String(seq).padStart(3, '0')}`;

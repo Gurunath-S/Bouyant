@@ -142,7 +142,7 @@ export class PaymentsController {
   /**
    * SuperAdmin verifies or rejects offline cheque payments
    */
-  static async verifyChequePayment(req: AuthenticatedRequest, res: Response) {
+  static async verifyChequeAndNeft(req: AuthenticatedRequest, res: Response) {
     if (!req.user) {
       throw ApiError.unauthorized('Authentication is required.');
     }
@@ -154,7 +154,7 @@ export class PaymentsController {
 
     const { paymentId, status, rejectionReason} = req.body;
 
-    const result = await PaymentsService.verifyChequePayment({
+    const result = await PaymentsService.verifyChequeAndNeft({
       paymentId,
       status,
       rejectionReason,
@@ -189,6 +189,36 @@ export class PaymentsController {
       nextDueDate,
       user: req.user,
       paymentType
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: result.message,
+      data: result.data,
+    });
+  }
+
+    /**
+   * Admin / Staff records offline Online NEFT for remaining balance
+   */
+  static async recordNeftPayment(req: AuthenticatedRequest, res: Response) {
+    if (!req.user) {
+      throw ApiError.unauthorized('Authentication is required.');
+    }
+
+    const { bookingId, amount, bankName, neftDate, referenceNote, nextDueDate, paymentType, hasTds, tdsAmount } = req.body;
+
+    const result = await PaymentsService.recordBalanceNeftPayment({
+      bookingId,
+      amount,
+      bankName,
+      neftDate,
+      referenceNote,
+      nextDueDate,
+      user: req.user,
+      paymentType,
+       hasTds,
+       tdsAmount,
     });
 
     return res.status(201).json({

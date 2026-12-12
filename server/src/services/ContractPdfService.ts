@@ -209,11 +209,15 @@ const formatPaymentModeLabel = (
   const m = String(paymentMode || paymentMethod || '').toUpperCase();
   let label = 'ONLINE';
   if (m.includes('CHEQUE') || String(paymentMethod || '').toUpperCase().includes('CHEQUE')) label = 'CHEQUE';
+  else if (m.includes('NEFT')) label = 'ONLINE NEFT';
   else if (m.includes('DD')) label = 'DD';
   else if (m.includes('CASH')) label = 'CASH';
   else if (m.includes('RAZORPAY') || m.includes('ONLINE')) label = 'ONLINE';
   if (status === 'PENDING' && label === 'CHEQUE') {
     return 'CHEQUE (PENDING)';
+  }
+  if (status === 'PENDING' && label === 'ONLINE NEFT') {
+    return 'ONLINE NEFT (PENDING)';
   }
   return label;
 };
@@ -323,12 +327,14 @@ export class ContractPdfService {
     );
 
     const relevantPayments = allPayments.filter(
-      (p: any) => p.status === 'SUCCESS' || (p.status === 'PENDING' && p.paymentMode === 'CHEQUE')
+      (p: any) =>
+        p.status === 'SUCCESS' ||
+        (p.status === 'PENDING' && (p.paymentMode === 'CHEQUE' || p.paymentMode === 'ONLINE_NEFT'))
     );
 
     const paymentRows: ContractPaymentRow[] = relevantPayments.map((p: any) => {
       const modeLabel = formatPaymentModeLabel(p.paymentMode, p.paymentMethod, p.status);
-      const bankBranch = modeLabel.startsWith('ONLINE')
+      const bankBranch = modeLabel === 'ONLINE'
         ? formatOnlineChannelLabel(p.paymentMethod)
         : p.bankName
         ? (p.chequeNumber ? `${p.bankName} (Chq #${p.chequeNumber})` : p.bankName)
@@ -339,7 +345,7 @@ export class ContractPdfService {
         totalAmount: `Rs. ${Number(p.amount || 0).toLocaleString('en-IN')}`,
         mode: modeLabel,
         bankBranch,
-        dated: formatDMY(p.paidAt || p.chequeDate || p.createdAt),
+        dated: formatDMY(p.paidAt || p.neftDate || p.chequeDate || p.createdAt),
       };
     });
 
@@ -432,8 +438,9 @@ export class ContractPdfService {
     stalls: any[];
     paymentType: 'FULL' | 'PARTIAL';
     partialPercentage?: number;
-    paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE';
+    paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE' | 'ONLINE_NEFT';
     chequeDetails?: { chequeNumber?: string; bankName?: string; chequeDate?: string };
+    onlineNeftDetails?: { bankName?: string; neftDate?: string };
     discountAmount?: number;
     discountType?: 'AMOUNT' | 'PERCENT';
     referenceNote?: string;
@@ -441,7 +448,7 @@ export class ContractPdfService {
     organizerName?: string;
     stallSpaceType?: string | null;
   }): ContractFormData {
-    const { exhibition, company, stalls, paymentType, partialPercentage = 50, paymentMode, chequeDetails } = params;
+    const { exhibition, company, stalls, paymentType, partialPercentage = 50, paymentMode, chequeDetails, onlineNeftDetails } = params;
     const cfg: ExhibitionContractConfig = (exhibition?.contractConfig as ExhibitionContractConfig) || {};
 
     const stallRows = buildStallRows(stalls, params.stallSpaceType ?? company?.stallSpaceType);
@@ -466,7 +473,13 @@ export class ContractPdfService {
     const payableToday = discountedBillBase + billGst;
 
     const modeLabel =
-      paymentMode === 'CASH' ? 'CASH' : paymentMode === 'CHEQUE' ? 'CHEQUE' : 'ONLINE';
+      paymentMode === 'CASH'
+        ? 'CASH'
+        : paymentMode === 'CHEQUE'
+        ? 'CHEQUE'
+        : paymentMode === 'ONLINE_NEFT'
+        ? 'ONLINE NEFT'
+        : 'ONLINE';
     const bankBranch =
       paymentMode === 'CHEQUE'
         ? chequeDetails?.bankName
@@ -474,6 +487,8 @@ export class ContractPdfService {
             ? `${chequeDetails.bankName} (Chq #${chequeDetails.chequeNumber})`
             : chequeDetails.bankName
           : ''
+        : paymentMode === 'ONLINE_NEFT'
+        ? onlineNeftDetails?.bankName || ''
         : paymentMode === 'CASH'
         ? 'OFFICE COUNTER'
         : 'RAZORPAY';
@@ -481,6 +496,10 @@ export class ContractPdfService {
       paymentMode === 'CHEQUE'
         ? chequeDetails?.chequeDate
           ? formatDMY(chequeDetails.chequeDate)
+          : ''
+        : paymentMode === 'ONLINE_NEFT'
+        ? onlineNeftDetails?.neftDate
+          ? formatDMY(onlineNeftDetails.neftDate)
           : ''
         : formatDMY(new Date());
 
@@ -734,7 +753,7 @@ export class ContractPdfService {
         {
           width: '29%',
           text: [
-            { text: 'CASH/ONLINE/CHEQUE/DD ', fontSize: 7 },
+            { text: 'CASH/ONLINE/CHEQUE/DD/NEFT ', fontSize: 6.5 },
             { text: row.isEmpty ? '__________' : row.mode, bold: !row.isEmpty, fontSize: 7.5, decoration: row.isEmpty ? undefined : 'underline' },
           ],
         },
@@ -1082,6 +1101,14 @@ export class ContractPdfService {
               layout: gridLayout,
             },
           ],
+        },
+        {
+          text: '***This is a system-generated contract form. No signature is required.***',
+          fontSize: 9,
+          bold: true,
+          color: '#334155',
+          alignment: 'center',
+          margin: [0, 8, 0, 0],
         },
 
         // =================== PAGE 2 (OVERLEAF TERMS) ===================

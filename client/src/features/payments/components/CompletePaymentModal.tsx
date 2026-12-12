@@ -7,7 +7,7 @@ import { Button } from '../../../components/ui/Button';
 import { formatCurrency, formatDisplayDate, getPaymentDueDateBounds } from '../../../utils/date';
 import { loadRazorpay, RAZORPAY_CHECKOUT_DISPLAY_CONFIG } from '../../../utils/razorpay';
 import { AdminPaymentModeSelector } from '../../bookings/components/wizard/AdminPaymentModeSelector';
-import type { PaymentExecutionMethod, ChequeDetails } from '@/types';
+import type { PaymentExecutionMethod, ChequeDetails,OnlineNeftDetails} from '@/types';
 import {
   CreditCard,
   CheckCircle2,
@@ -52,7 +52,10 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
     bankName: '',
     chequeDate: '',
   });
-
+  const [onlineNeftDetails, setOnlineNeftDetails] = useState<OnlineNeftDetails>({
+    bankName: '',
+    neftDate: '',
+  });
 
   const handleClose = useCallback(() => {
     if (isProcessing) return;
@@ -62,6 +65,10 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
       chequeNumber: '',
       bankName: '',
       chequeDate: '',
+    });
+    setOnlineNeftDetails({
+      bankName: '',
+      neftDate: '',
     });
     setError(null);
     setSuccessMessage(null);
@@ -89,29 +96,18 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
     }
   }, [isOpen, booking, baseBalanceDue, dueDateBounds.recommendedDate]);
 
-  const selectedBaseAmount = useMemo(() => {
-    if (paymentOption === 'full') return baseBalanceDue;
-    if (paymentOption === 'half') return Math.max(1, Math.round(baseBalanceDue / 2));
+    const totalPayableAmount = useMemo(() => {
+    if (paymentOption === 'full') return totalBalanceDue;
+    if (paymentOption === 'half') return Math.max(1, Math.round(totalBalanceDue / 2));
     const num = parseFloat(customAmount);
-    return isNaN(num) ? 0 : Math.min(baseBalanceDue, Math.max(1, Math.round(num)));
-  }, [paymentOption, customAmount, baseBalanceDue]);
+    return isNaN(num) ? 0 : Math.min(totalBalanceDue, Math.max(1, Math.round(num)));
+  }, [paymentOption, customAmount, totalBalanceDue]);
+  const activeTdsAmount =  
+  paymentMethod === 'ONLINE_NEFT' && onlineNeftDetails.hasTds
+      ? Math.max(0, Number(onlineNeftDetails.tdsAmount || 0))
+      : 0  ;
 
-  const currentTax = useMemo(() => {
-    if (selectedBaseAmount <= 0) return 0;
-    if (selectedBaseAmount === baseBalanceDue) {
-      return Math.max(0, totalBalanceDue - baseBalanceDue);
-    }
-    return Math.round(selectedBaseAmount * 0.18);
-  }, [selectedBaseAmount, baseBalanceDue, totalBalanceDue]);
-
-  const totalPayableAmount = useMemo(() => {
-    if (selectedBaseAmount <= 0) return 0;
-    if (selectedBaseAmount === baseBalanceDue) {
-      return totalBalanceDue;
-    }
-    return selectedBaseAmount + currentTax;
-  }, [selectedBaseAmount, baseBalanceDue, currentTax, totalBalanceDue]);
-
+  
   const isPartialPayment = totalPayableAmount < totalBalanceDue;
   const remainingAfterPayment = Math.max(0, totalBalanceDue - totalPayableAmount);
 
@@ -286,6 +282,60 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
 
         setSuccessMessage(
           `Cheque payment of ${formatCurrency(totalPayableAmount)} submitted successfully. Awaiting SuperAdmin verification.`
+        );
+
+        setTimeout(() => {
+          onSuccess();
+          handleClose();
+        }, 1200);
+
+        return;
+      }
+            // 👇 1B. ONLINE NEFT PAYMENT FLOW
+      if (paymentMethod === 'ONLINE_NEFT') {
+        if (!onlineNeftDetails.bankName.trim()) {
+          setError('Please enter the bank and branch name.');
+          setIsProcessing(false);
+          return;
+        }
+
+        if (!onlineNeftDetails.neftDate) {
+          setError('Please select the NEFT transfer date.');
+          setIsProcessing(false);
+          return;
+        }
+
+        const todayStr = new Date().toISOString().slice(0, 10);
+        if (onlineNeftDetails.neftDate > todayStr) {
+          setError('NEFT transfer date cannot be in the future.');
+          setIsProcessing(false);
+          return;
+        }
+             if (
+       onlineNeftDetails.hasTds &&
+       (activeTdsAmount <= 0 || activeTdsAmount >= totalPayableAmount)
+     ) {
+       setError(`TDS amount must be greater than ₹0 and less than ${formatCurrency(totalPayableAmount)}.`);
+       setIsProcessing(false);
+       return;
+     }
+
+        await paymentService.recordNeftPayment({
+          bookingId: booking.id,
+         amount: totalPayableAmount,
+          onlineNeftDetails: {
+            bankName: onlineNeftDetails.bankName.trim(),
+            neftDate: onlineNeftDetails.neftDate,
+            hasTds: Boolean(onlineNeftDetails.hasTds),
+            tdsAmount: activeTdsAmount
+          },
+          referenceNote: referenceNote.trim() || undefined,
+          nextDueDate: isPartialPayment ? nextDueDate : undefined,
+          paymentType: paymentOption === 'full' ? 'FULL' : 'PARTIAL',
+        });
+
+        setSuccessMessage(
+          `Online NEFT payment of ${formatCurrency(totalPayableAmount)} submitted successfully. Awaiting SuperAdmin verification.`
         );
 
         setTimeout(() => {
@@ -470,7 +520,21 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                   Record the cash amount received from the client.
                 </span>
               </div>
-            ) : (
+            ) : paymentMethod === 'ONLINE_NEFT' ? (
+              /* 3. ONLINE NEFT TRANSFER */
+              <div className="p-3 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl flex flex-col gap-1 text-xs">
+                <div className="flex items-center gap-2 text-teal-800 dark:text-teal-300">
+                  <Landmark className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span className="font-semibold text-xs">
+                    Online NEFT Payment
+                  </span>
+                </div>
+                <span className="text-[10px] text-teal-700 dark:text-teal-400 font-medium pl-6">
+                  Direct bank NEFT transfer. Requires SuperAdmin verification.
+                </span>
+              </div>
+            ):
+            (
               /* 3. CHEQUE DEPOSIT */
               <div className="p-3 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 rounded-2xl flex flex-col gap-1 text-xs">
                 <div className="flex items-center gap-2 text-purple-800 dark:text-purple-300">
@@ -509,7 +573,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                     }`}
                   >
                     <div className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">100% Full</div>
-                    <div className="font-extrabold text-xs mt-0.5">{formatCurrency(baseBalanceDue)}</div>
+                    <div className="font-extrabold text-xs mt-0.5">{formatCurrency(totalBalanceDue)}</div>
                   </button>
 
                   <button
@@ -522,15 +586,15 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                     }`}
                   >
                     <div className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">50% Part</div>
-                    <div className="font-extrabold text-xs mt-0.5">{formatCurrency(Math.round(baseBalanceDue / 2))}</div>
+                    <div className="font-extrabold text-xs mt-0.5">{formatCurrency(Math.round(totalBalanceDue / 2))}</div>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => {
                       setPaymentOption('custom');
-                      if (!customAmount || parseFloat(customAmount) >= baseBalanceDue) {
-                        setCustomAmount(String(Math.round(baseBalanceDue / 2)));
+                      if (!customAmount || parseFloat(customAmount) >= totalBalanceDue) {
+                        setCustomAmount(String(Math.round(totalBalanceDue / 2)));
                       }
                     }}
                     className={`p-2.5 rounded-xl border text-left transition-all ${
@@ -548,7 +612,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                 {paymentOption === 'custom' && (
                   <div className="space-y-1.5 animate-in fade-in duration-150">
                     <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                      Enter Custom Payment Amount (Min: ₹1, Max: {formatCurrency(baseBalanceDue)})
+                      Enter Custom Payment Amount (Min: ₹1, Max: {formatCurrency(totalBalanceDue)})
                     </label>
                     <div className="relative">
                       <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">
@@ -557,7 +621,7 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                       <input
                         type="number"
                         min={1}
-                        max={baseBalanceDue}
+                        max={totalBalanceDue}
                         value={customAmount}
                         onChange={(e) => setCustomAmount(e.target.value)}
                         placeholder="Enter amount"
@@ -571,17 +635,12 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                 )}
 
                 {/* Live Breakdown Box */}
+                                {/* Live Breakdown Box */}
                 <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-2xl space-y-2 text-xs">
                   <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
-                    <span>Amount:</span>
+                    <span>Remaining Balance:</span>
                     <span className="font-bold text-slate-800 dark:text-slate-200">
-                      {formatCurrency(selectedBaseAmount)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
-                    <span>GST (18%):</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      {formatCurrency(currentTax)}
+                      {formatCurrency(totalBalanceDue)}
                     </span>
                   </div>
                   <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center">
@@ -603,6 +662,9 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                     }}
                     chequeDetails={chequeDetails}
                     onChangeChequeDetails={setChequeDetails}
+                    onlineNeftDetails={onlineNeftDetails}
+                    onChangeOnlineNeftDetails={setOnlineNeftDetails}
+                    maxTdsAmount={totalPayableAmount}
                     disabled={isProcessing}
                   />
                 ) : (
@@ -692,21 +754,26 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
               <Button
                 type="submit"
                 onClick={handleSubmitPayment}
-                disabled={
+                 disabled={
                   isProcessing ||
                   (isPartialPayment && !nextDueDate) ||
-                  (paymentMethod === 'CHEQUE' && (!chequeDetails.chequeNumber.trim() || !chequeDetails.bankName.trim() || !chequeDetails.chequeDate))
+                  (paymentMethod === 'CHEQUE' && (!chequeDetails.chequeNumber.trim() || !chequeDetails.bankName.trim() || !chequeDetails.chequeDate)) ||
+                  (paymentMethod === 'ONLINE_NEFT' && (!onlineNeftDetails.bankName.trim() || !onlineNeftDetails.neftDate))
                 }
                 className="bg-[#012970] hover:bg-[#09539b] text-white font-bold px-3 sm:px-5 flex-1 sm:flex-initial text-center justify-center text-xs sm:text-sm"
               >
                 {isProcessing
                   ? paymentMethod === 'CHEQUE'
                     ? 'Submitting Cheque...'
+                    : paymentMethod === 'ONLINE_NEFT'
+                    ? 'Submitting Online NEFT...'
                     : paymentMethod === 'CASH'
                     ? 'Recording...'
                     : 'Opening Razorpay...'
                   : paymentMethod === 'CHEQUE'
                   ? `Submit Cheque (${formatCurrency(totalPayableAmount)})`
+                  : paymentMethod === 'ONLINE_NEFT'
+                  ? `Submit Online NEFT (${formatCurrency(totalPayableAmount)})`
                   : isPartialPayment
                   ? `Pay Partial (${formatCurrency(totalPayableAmount)})`
                   : `Pay Balance (${formatCurrency(totalPayableAmount)})`}

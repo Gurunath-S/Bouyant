@@ -83,10 +83,12 @@ export const PaymentSuccessPage: React.FC = () => {
 
           // Only burst celebratory confetti if payment is already confirmed or completed
           const latestPmt = data?.payments?.length ? data.payments[data.payments.length - 1] : null;
-          const isChequePending =
+       const isOfflinePending =
             data?.status === 'PENDING_CHEQUE_VERIFICATION' ||
-            (latestPmt?.paymentMode === 'CHEQUE' && latestPmt?.status === 'PENDING');
-          if (!isChequePending) {
+            data?.status === 'PENDING_ONLINE_NEFT_VERIFICATION' ||
+            ((latestPmt?.paymentMode === 'CHEQUE' || latestPmt?.paymentMode === 'ONLINE_NEFT') &&
+              latestPmt?.status === 'PENDING');
+          if (!isOfflinePending) {
             try {
               confetti({
                 particleCount: 50,
@@ -139,11 +141,13 @@ export const PaymentSuccessPage: React.FC = () => {
 
   const paymentMode = latestPayment?.paymentMode || 'ONLINE';
   const isCheque = paymentMode === 'CHEQUE';
+  const isOnlineNeft = paymentMode === 'ONLINE_NEFT';
   const isPendingCheque = isCheque && (latestPayment?.status === 'PENDING' || booking?.status === 'PENDING_CHEQUE_VERIFICATION');
-
+  const isPendingOnlineNeft = isOnlineNeft && (latestPayment?.status === 'PENDING' || booking?.status === 'PENDING_ONLINE_NEFT_VERIFICATION');
   const isFullyPaid = pendingBalance === 0 && paidAmount > 0;
   const isPartialPayment = paidAmount > 0 && pendingBalance > 0;
-
+  const isPendingVerification = isPendingCheque || isPendingOnlineNeft;
+  
   let paymentStatusBadgeText = 'PENDING';
   let badgeStyle = 'bg-amber-100 text-amber-800 border-amber-200';
 
@@ -156,9 +160,12 @@ export const PaymentSuccessPage: React.FC = () => {
   } else if (isPartialPayment) {
     paymentStatusBadgeText = 'Partial';
     badgeStyle = 'bg-blue-600 text-white border-blue-600';
-  }
+  }else if (isPendingOnlineNeft) {
+  paymentStatusBadgeText = 'Online NEFT';
+  badgeStyle = 'bg-teal-100 text-teal-800 border-teal-300 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800';
+}
 
-  const invoiceNumber = isPendingCheque
+  const invoiceNumber = isPendingVerification 
     ? 'Awaiting Verification'
     : !isFullyPaid
     ? 'Issued Upon Full Payment'
@@ -168,19 +175,27 @@ export const PaymentSuccessPage: React.FC = () => {
     ? new Date(booking.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) 
     : new Date().toLocaleDateString('en-IN');
 
-  const paymentMethodLabel = isCheque 
-    ? 'Bank Cheque Deposit' 
-    : (latestPayment?.paymentMode || 'Online Payment');
+  const paymentMethodLabel = isCheque
+  ? 'Bank Cheque Deposit'
+  : isOnlineNeft
+  ? 'Online NEFT Transfer'
+  : (latestPayment?.paymentMode || 'Online Payment');
 
   return (
     <div className="max-w-6xl mx-auto py-8 px-4 sm:px-6 lg:px-8">
       {/* HEADER BANNER */}
       <div className="mb-6 text-center space-y-1.5">
-        <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-          {isPendingCheque ? 'Booking Received — Cheque Pending' : 'Booking Confirmed'}
+                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+          {isPendingOnlineNeft
+            ? 'Booking Received — Online NEFT Pending'
+            : isPendingCheque
+            ? 'Booking Received — Cheque Pending'
+            : 'Booking Confirmed'}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-          {isPendingCheque 
+          {isPendingOnlineNeft
+            ? 'Your Online NEFT transfer details have been recorded and are awaiting verification.'
+            : isPendingCheque
             ? 'Your cheque deposit has been recorded and is currently awaiting clearance verification.'
             : 'Thank you for registering. Your stall booking is confirmed.'}
         </p>
@@ -310,8 +325,14 @@ export const PaymentSuccessPage: React.FC = () => {
             {/* HEADER SECTION */}
             <div className="pt-8 pb-5 px-6 text-center space-y-3">
               {/* Dynamic Header Icon: Purple Clock for Cheque, Green Tick for Online/Cash */}
-              {isPendingCheque ? (
-                <div className="w-16 h-16 rounded-full bg-purple-600 text-white flex items-center justify-center mx-auto shadow-lg shadow-purple-600/25">
+                            {isPendingVerification ? (
+                <div
+                  className={`w-16 h-16 rounded-full text-white flex items-center justify-center mx-auto shadow-lg ${
+                    isPendingOnlineNeft
+                      ? 'bg-teal-600 shadow-teal-600/25'
+                      : 'bg-purple-600 shadow-purple-600/25'
+                  }`}
+                >
                   <Clock className="w-9 h-9 stroke-[2.5]" />
                 </div>
               ) : (
@@ -322,10 +343,16 @@ export const PaymentSuccessPage: React.FC = () => {
 
               <div className="space-y-1">
                 <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  {isPendingCheque ? 'Cheque Verification in Progress' : 'Payment Successful'}
+                  {isPendingOnlineNeft
+                    ? 'NEFT Verification in Progress'
+                    : isPendingCheque
+                    ? 'Cheque Verification in Progress'
+                    : 'Payment Successful'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-medium max-w-xs mx-auto">
-                  {isPendingCheque
+                  {isPendingOnlineNeft
+                    ? 'Your Online NEFT transfer details have been recorded. Stall reservation will be confirmed once verified by SuperAdmin.'
+                    : isPendingCheque
                     ? 'Your cheque deposit details have been recorded. Stall reservation will be confirmed once cleared by SuperAdmin.'
                     : 'Your booking has been confirmed successfully.'}
                 </p>
@@ -381,6 +408,7 @@ export const PaymentSuccessPage: React.FC = () => {
                           ? new Date(latestPayment.chequeDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
                           : 'N/A'}
                       </span>
+
                     </div>
 
                     <div className="col-span-2">
@@ -392,7 +420,38 @@ export const PaymentSuccessPage: React.FC = () => {
                   </div>
                 </div>
               )}
+                            {/* 👇 ONLINE NEFT DETAILS CARD (Only visible when payment is Online NEFT) */}
+              {isOnlineNeft && (latestPayment?.neftDate || latestPayment?.bankName) && (
+                <div className="p-3.5 bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/70 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5 text-xs">
+                      <Landmark className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Online NEFT Information
+                    </span>
+                    <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300 bg-teal-100 dark:bg-teal-900/50 px-2 py-0.5 rounded-full">
+                      Awaiting Verification
+                    </span>
+                  </div>
 
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 text-[11px] pt-1.5 border-t border-teal-200/60 dark:border-teal-800/40">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block text-[10px]">NEFT Date</span>
+                      <span className="font-medium text-slate-900 dark:text-slate-100">
+                        {latestPayment.neftDate
+                          ? new Date(latestPayment.neftDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                          : 'N/A'}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block text-[10px]">Bank & Branch</span>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {latestPayment.bankName || 'N/A'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className="space-y-2 text-slate-600 dark:text-slate-300">
                 <div className="flex justify-between items-center py-1">
                   <span className="text-slate-500 dark:text-slate-400 font-medium">Invoice Number</span>
@@ -454,14 +513,26 @@ export const PaymentSuccessPage: React.FC = () => {
 
                   <div className="flex justify-between items-center text-xs font-semibold pt-1">
                     <span className="text-slate-600 dark:text-slate-400">
-                      {isPendingCheque ? 'Cheque Amount (Submitted)' : 'Amount Paid'}
+                      {isPendingOnlineNeft
+                        ? 'NEFT Amount (Submitted)'
+                        : isPendingCheque
+                        ? 'Cheque Amount (Submitted)'
+                        : 'Amount Paid'}
                     </span>
-                    <span className={`font-mono ${isPendingCheque ? 'text-purple-600 dark:text-purple-400' : 'text-slate-900 dark:text-slate-100'}`}>
-                      ₹{(isPendingCheque ? Number(latestPayment?.amount || grandTotal) : paidAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    <span
+                      className={`font-mono ${
+                        isPendingOnlineNeft
+                          ? 'text-teal-600 dark:text-teal-400'
+                          : isPendingCheque
+                          ? 'text-purple-600 dark:text-purple-400'
+                          : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      ₹{(isPendingVerification ? Number(latestPayment?.amount || grandTotal) : paidAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </span>
                   </div>
 
-                  {pendingBalance > 0 && !isPendingCheque && (
+                  {pendingBalance > 0 && !isPendingVerification && (
                     <div className="flex justify-between items-center text-xs font-semibold text-rose-600 dark:text-rose-400">
                       <span>Pending Balance</span>
                       <span className="font-mono">
@@ -477,14 +548,16 @@ export const PaymentSuccessPage: React.FC = () => {
                 <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-3 border border-slate-200/70 dark:border-slate-700/60 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-bold text-slate-700 dark:text-slate-300">
-                      {isPendingCheque ? 'Exhibitor Portal Access:' : 'Exhibitor Credentials Sent:'}
+                      {isPendingVerification ? 'Exhibitor Portal Access:' : 'Exhibitor Credentials Sent:'}
                     </span>
                     <span className="font-mono text-slate-900 dark:text-slate-100 font-semibold truncate max-w-[190px]">
                       {userEmail}
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
-                    {isPendingCheque
+                    {isPendingOnlineNeft
+                      ? 'Login credentials will be emailed once your Online NEFT payment is verified.'
+                      : isPendingCheque
                       ? 'Login credentials will be emailed once your cheque payment is verified and cleared.'
                       : 'Login details have been emailed. Log in to view your dashboard or track stall setup.'}
                   </p>
@@ -492,7 +565,7 @@ export const PaymentSuccessPage: React.FC = () => {
               )}
 
               {/* NAVIGATION & DOCUMENT BUTTONS */}
-              {isAuthenticated && !isPendingCheque && (() => {
+              {isAuthenticated && !isPendingVerification && (() => {
                 const receiptTarget = getLatestBookingReceiptTarget(booking);
                 if (!receiptTarget && !isFullyPaid) return null;
                 return (
@@ -554,8 +627,10 @@ export const PaymentSuccessPage: React.FC = () => {
                     size="md"
                     leftIcon={<CheckCircle2 className="w-4.5 h-4.5 shrink-0" />}
                     className={`w-full text-white font-extrabold text-sm py-3 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center cursor-pointer ${
-                      isPendingCheque 
-                        ? 'bg-purple-600 hover:bg-purple-700' 
+                      isPendingOnlineNeft
+                        ? 'bg-teal-600 hover:bg-teal-700'
+                        : isPendingCheque
+                        ? 'bg-purple-600 hover:bg-purple-700'
                         : 'bg-emerald-600 hover:bg-emerald-700'
                     }`}
                     onClick={() => {
@@ -601,18 +676,22 @@ export const PaymentSuccessPage: React.FC = () => {
               <span>Next Steps</span>
             </div>
             <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
-              {isPendingCheque ? (
+              {isPendingVerification ? (
                 <>
                   <li className="flex items-start gap-2">
-                    <Clock className="w-3.5 h-3.5 text-purple-500 mt-0.5 shrink-0" />
-                    <span>SuperAdmin will verify cheque clearance with the bank.</span>
+                    <Clock className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${isPendingOnlineNeft ? 'text-teal-500' : 'text-purple-500'}`} />
+                    <span>
+                      {isPendingOnlineNeft
+                        ? 'SuperAdmin will verify the Online NEFT transfer with the bank.'
+                        : 'SuperAdmin will verify cheque clearance with the bank.'}
+                    </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <Check className="w-3.5 h-3.5 text-purple-500 mt-0.5 shrink-0" />
+                    <Check className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${isPendingOnlineNeft ? 'text-teal-500' : 'text-purple-500'}`} />
                     <span>Stall is reserved under pending approval status.</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <Check className="w-3.5 h-3.5 text-purple-500 mt-0.5 shrink-0" />
+                    <Check className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${isPendingOnlineNeft ? 'text-teal-500' : 'text-purple-500'}`} />
                     <span>Official tax invoice PDF will be issued upon clearance.</span>
                   </li>
                 </>

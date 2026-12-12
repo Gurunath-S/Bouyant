@@ -14,12 +14,13 @@ import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { InvoicePdfModal } from '../../invoices/components/InvoicePdfModal';
 import { ReceiptPdfModal } from '../../invoices/components/ReceiptPdfModal';
-import { ChequeVerificationModal } from '@/features/payments/components/ChequeVerificationModal';
+import { ChequeAndNeftVerificationModal } from '@/features/payments/components/ChequeAndNeftVerificationModal';
 import { useAuthStore } from '../../../stores/authStore';
 
 export const AdminPaymentsPage: React.FC = () => {
   const { user } = useAuthStore();
   const isSuperAdmin = user?.role === 'SUPERADMIN';
+  const isAdminOrStaff = Boolean(user && ['SUPERADMIN', 'ADMIN', 'STAFF'].includes(user.role));
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
     // Cheque Verification & Rejection Modal State
@@ -415,8 +416,9 @@ export const AdminPaymentsPage: React.FC = () => {
                     <option value="ALL">All Payment Types</option>
                     <option value="ONLINE">Online (Razorpay)</option>
                     <option value="CASH">Cash Deposit</option>
-                    <option value="CHEQUE">Cheque</option>     
-                  </select>
+                    <option value="CHEQUE">Cheque</option>
+                    <option value="ONLINE_NEFT">Online NEFT</option>
+                  </select> 
                   <Filter className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
               </div>
@@ -534,8 +536,11 @@ export const AdminPaymentsPage: React.FC = () => {
                                 <span className="font-mono text-[10px] text-purple-600 dark:text-purple-400 block mt-0.5 font-semibold" title="Cheque Details">
                                   {p.chequeNumber ? `Cheque #${p.chequeNumber}` : 'Cheque Deposit'}
                                   {p.chequeDate ? ` • ${formatDisplayDate(p.chequeDate)}` : ''}
-                                </span>
-                              ) : p.status === 'PENDING' ? (
+                                </span>) :(p.paymentMode === 'ONLINE_NEFT' || p.paymentMethod?.includes('ONLINE_NEFT')) ? (
+                                <span className="text-[10px] text-teal-600 dark:text-teal-400 block mt-0.5 font-semibold" title="Online NEFT Deposit">
+                                  Txn: NEFT Deposit
+                                </span>)
+                                : p.status === 'PENDING' ? (
                                 <span className="text-[10px] text-amber-600 dark:text-amber-400 block mt-0.5 font-medium italic" title="Customer opened checkout but has not completed payment yet">
                                   Txn: Pending Checkout
                                 </span>
@@ -579,11 +584,20 @@ export const AdminPaymentsPage: React.FC = () => {
                             </td>
                             <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400">{formatDisplayDateTime(p.createdAt)}</td>
                             <td className="py-3.5 px-4 text-right font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
-                              ₹{Number(p.amount).toLocaleString('en-IN')} INR
+                              <div>₹{Number(p.amount).toLocaleString('en-IN')} INR</div>
+                              {isAdminOrStaff &&
+                                (p.paymentMode === 'ONLINE_NEFT' || p.paymentMethod?.includes('ONLINE_NEFT')) &&
+                                Number(p.tdsAmount || 0) > 0 && (
+                                  <div className="mt-1 space-y-0.5 text-[10px] font-bold">
+                                    <div className="text-teal-700 dark:text-teal-300">
+                                      TDS: ₹{Number(p.tdsAmount).toLocaleString('en-IN')}
+                                    </div>
+                                  </div>
+                                )}
                             </td>
                             <td className="py-3.5 px-4 text-center">
                               <div className="inline-flex items-center gap-1.5 justify-center" onClick={(e) => e.stopPropagation()}>
-                               {(isSuperAdmin || user?.role === 'ADMIN') && p.status === 'PENDING' && (p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE')) && (
+                               {(isSuperAdmin || user?.role === 'ADMIN') && p.status === 'PENDING' && ( p.paymentMode === 'CHEQUE' || p.paymentMethod?.includes('CHEQUE') || p.paymentMode === 'ONLINE_NEFT' || p.paymentMethod?.includes('ONLINE_NEFT')) && (
                                   <>
                                     <button
                                       type="button"
@@ -731,6 +745,7 @@ export const AdminPaymentsPage: React.FC = () => {
                     <option value="ONLINE"> Online (Razorpay)</option>
                     <option value="CASH">   Cash Deposit</option>
                     <option value="CHEQUE"> Cheque</option>
+                    <option value="ONLINE_NEFT">Online NEFT</option>
                   </select>
                   <Filter className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -794,6 +809,10 @@ export const AdminPaymentsPage: React.FC = () => {
                           paymentObj?.paymentMode === 'CHEQUE' ||
                           (typeof paymentObj?.paymentMethod === 'string' &&
                             paymentObj.paymentMethod.toUpperCase().includes('CHEQUE'));
+                            const isOnlineNeft =
+  paymentObj?.paymentMode === 'ONLINE_NEFT' ||
+  (typeof paymentObj?.paymentMethod === 'string' &&
+    paymentObj.paymentMethod.toUpperCase().includes('ONLINE_NEFT'));
                         const isCash =
                           paymentObj?.paymentMode === 'CASH' ||
                           paymentObj?.provider === 'OFFLINE_ADMIN' ||
@@ -826,7 +845,17 @@ export const AdminPaymentsPage: React.FC = () => {
                                     {paymentObj?.chequeNumber ? `#${paymentObj.chequeNumber}` : 'In-Person / Cheque'}
                                   </span>
                                 </div>
-                              ) : isCash ? (
+                              ) : isOnlineNeft ? (
+                             <div className="flex flex-col gap-0.5">
+                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 w-fit">
+                                 <Receipt className="w-3 h-3 text-teal-500" />
+                                 Online NEFT
+                               </span>
+                               <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                 {paymentObj?.bankName || 'NEFT Transfer'}
+                               </span>
+                             </div>
+                           ): isCash ? (
                                 <div className="flex flex-col gap-0.5">
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 w-fit">
                                     <DollarSign className="w-3 h-3 text-emerald-500" />
@@ -1023,7 +1052,7 @@ export const AdminPaymentsPage: React.FC = () => {
         </div>
       </Modal>
       {/* Cheque Action Modal */}
-      <ChequeVerificationModal
+      <ChequeAndNeftVerificationModal
         isOpen={!!chequeActionModal}
         payment={chequeActionModal?.payment}
         action={chequeActionModal?.action || 'VERIFY'}

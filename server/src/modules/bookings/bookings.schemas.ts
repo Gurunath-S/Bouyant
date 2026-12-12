@@ -35,7 +35,7 @@ export const CreateBookingSchema = z.object({
 
   // Optional payment method label recorded on the offline payment record
   paymentMethod: z.string().nullable().optional(),
-  paymentMode: z.enum(['ONLINE_RAZORPAY', 'CASH',"CHEQUE"]).optional(),
+  paymentMode: z.enum(['ONLINE_RAZORPAY','CASH',"CHEQUE","ONLINE_NEFT"]).optional(),
 
   // Internal booking notes (admin use)
   notes: z.string().nullable().optional(),
@@ -110,6 +110,44 @@ export const CreateBookingSchema = z.object({
       }, 'Cheque date cannot be in the past. It must be today or a future date'),
   })
   .optional(),
+  // Online NEFT payment details (optional)
+  onlineNeftDetails: z
+    .object({
+      bankName: z
+        .string()
+        .trim()
+        .min(1, 'Bank name is required'),
+
+        neftDate: z
+        .string()
+        .min(1, 'NEFT date is required')
+        .regex(
+          /^\d{4}-\d{2}-\d{2}$/,
+          'NEFT date must be in YYYY-MM-DD format'
+        )
+        .refine((val) => {
+          const date = new Date(`${val}T00:00:00.000Z`);
+          return (
+            !Number.isNaN(date.getTime()) &&
+            date.toISOString().slice(0, 10) === val
+          );
+        }, 'Invalid NEFT date')
+        .refine((val) => {
+          const today = new Date().toISOString().slice(0, 10);
+          return val <= today;
+        }, 'NEFT date cannot be in the future'),
+        tdsAmount: z.coerce
+        .number()
+        .finite()
+        .min(0, 'TDS amount cannot be negative')
+        .refine(
+          (val) => Number.isSafeInteger(val * 100),
+          'TDS amount must have at most two decimal places'
+        )
+        .optional(),
+        hasTds: z.boolean().optional(),
+    })
+    .optional(),
 }).superRefine((data, ctx) => {
   if (data.paymentMode === 'CHEQUE' && !data.chequeDetails) {
     ctx.addIssue({
@@ -118,7 +156,15 @@ export const CreateBookingSchema = z.object({
       message: 'Cheque details are required for cheque payments',
     });
   }
-});
+
+  if (data.paymentMode === 'ONLINE_NEFT' && !data.onlineNeftDetails) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['onlineNeftDetails'],
+      message: 'Online NEFT details are required for Online NEFT payments',
+    });
+  }
+});;
 
 export type CreateBookingInput = z.infer<typeof CreateBookingSchema>;
 
