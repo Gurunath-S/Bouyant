@@ -20,6 +20,7 @@ import { useAuthStore } from '../../../stores/authStore';
 export const AdminPaymentsPage: React.FC = () => {
   const { user } = useAuthStore();
   const isSuperAdmin = user?.role === 'SUPERADMIN';
+  const isAdminOrStaff = Boolean(user && ['SUPERADMIN', 'ADMIN', 'STAFF'].includes(user.role));
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
     // Cheque Verification & Rejection Modal State
@@ -583,7 +584,16 @@ export const AdminPaymentsPage: React.FC = () => {
                             </td>
                             <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400">{formatDisplayDateTime(p.createdAt)}</td>
                             <td className="py-3.5 px-4 text-right font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
-                              ₹{Number(p.amount).toLocaleString('en-IN')} INR
+                              <div>₹{Number(p.amount).toLocaleString('en-IN')} INR</div>
+                              {isAdminOrStaff &&
+                                (p.paymentMode === 'ONLINE_NEFT' || p.paymentMethod?.includes('ONLINE_NEFT')) &&
+                                Number(p.tdsAmount || 0) > 0 && (
+                                  <div className="mt-1 space-y-0.5 text-[10px] font-bold">
+                                    <div className="text-teal-700 dark:text-teal-300">
+                                      TDS: ₹{Number(p.tdsAmount).toLocaleString('en-IN')}
+                                    </div>
+                                  </div>
+                                )}
                             </td>
                             <td className="py-3.5 px-4 text-center">
                               <div className="inline-flex items-center gap-1.5 justify-center" onClick={(e) => e.stopPropagation()}>

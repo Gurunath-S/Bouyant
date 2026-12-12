@@ -118,6 +118,7 @@ export class ReportsService {
           grandTotal: true,
           paidAmount: true,
           balanceAmount: true,
+          tdsAmount: true,
           createdAt: true,
           company: {
             select: { id: true, name: true, companyCode: true, contactPerson: true, email: true, mobile: true },
@@ -161,6 +162,8 @@ export class ReportsService {
 
     const totalBookingValue = activeBookings.reduce((sum, b) => sum + Number(b.grandTotal || 0), 0);
     const actualPaymentsReceived = activeBookings.reduce((sum, b) => sum + Number(b.paidAmount || 0), 0);
+    const totalTdsDeducted = activeBookings.reduce((sum, b) => sum + Number(b.tdsAmount || 0), 0);
+    const netPaymentsReceivedAfterTds = Math.max(0, actualPaymentsReceived - totalTdsDeducted);
     const outstandingBalance = activeBookings.reduce((sum, b) => sum + Number(b.balanceAmount || 0), 0);
     const cancelledBookingValue = cancelledBookings.reduce((sum, b) => sum + Number(b.grandTotal || 0), 0);
 
@@ -323,6 +326,8 @@ export class ReportsService {
       // Core KPI Metrics
       totalRevenue: actualPaymentsReceived, // Backwards-compatible alias for UI components
       actualPaymentsReceived,
+      totalTdsDeducted,
+      netPaymentsReceivedAfterTds,
       totalBookingValue,
       outstandingBalance,
       cancelledBookingValue,

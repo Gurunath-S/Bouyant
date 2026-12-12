@@ -291,7 +291,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                 Payment &amp; Tax Summary
               </h4>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className={`grid grid-cols-2 ${isAdminOrStaff && tdsAmount > 0 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2.5`}>
                 <div className="p-3 bg-slate-50 dark:bg-slate-900/40 rounded-lg border border-slate-200 dark:border-slate-700 flex flex-col justify-between items-center text-center min-h-[72px]">
                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Bill</p>
                   <p className="text-sm font-extrabold font-mono text-slate-900 dark:text-white mt-1">
@@ -316,14 +316,24 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
                     <PaymentStatusBadge status={currentBooking.paymentStatus || 'UNPAID'} />
                   </div>
                 </div>
+                {isAdminOrStaff && tdsAmount > 0 && (
+                  <div className="p-3 bg-teal-50/70 dark:bg-teal-950/30 rounded-lg border border-teal-200 dark:border-teal-800/60 flex flex-col justify-between items-center text-center min-h-[72px]">
+                    <p className="text-[10px] font-bold text-teal-700 dark:text-teal-400 uppercase tracking-wider">TDS Deducted</p>
+                    <p className="text-sm font-extrabold font-mono text-teal-700 dark:text-teal-300 mt-1">
+                      ₹{tdsAmount.toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                )}
               </div>
-              {isAdminOrStaff && tdsAmount > 0 && (
+                {isAdminOrStaff && tdsAmount > 0 && (
                 <div className="p-2.5 bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/60 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-teal-800 dark:text-teal-300">
-                    TDS Deducted: <span className="font-mono">₹{tdsAmount.toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-slate-700 dark:text-slate-300">
+                    Total: <span className="font-mono">₹{grandTotal.toLocaleString('en-IN')}</span>
+                    <span className="mx-1.5 text-teal-700 dark:text-teal-400">−</span>
+                    Total TDS: <span className="font-mono text-teal-800 dark:text-teal-300">₹{tdsAmount.toLocaleString('en-IN')}</span>
                   </span>
                   <span className="font-extrabold text-[#012970] dark:text-blue-300">
-                    Net Amount (After TDS): <span className="font-mono">₹{netAfterTds.toLocaleString('en-IN')}</span>
+                    = Received Amount: <span className="font-mono text-emerald-700 dark:text-emerald-400">₹{netAfterTds.toLocaleString('en-IN')}</span>
                   </span>
                 </div>
               )}

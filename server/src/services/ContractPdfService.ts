@@ -1103,7 +1103,7 @@ export class ContractPdfService {
           ],
         },
         {
-          text: '***This is a system-generated document. No signature is required.***',
+          text: '***This is a system-generated contract form. No signature is required.***',
           fontSize: 9,
           bold: true,
           color: '#334155',

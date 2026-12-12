@@ -446,6 +446,8 @@ export interface ReportOverviewData {
   eventScoped?: boolean;
   totalRevenue?: number;
   actualPaymentsReceived?: number;
+  totalTdsDeducted?: number;
+  netPaymentsReceivedAfterTds?: number;
   totalBookingValue?: number;
   outstandingBalance?: number;
   cancelledBookingValue?: number;

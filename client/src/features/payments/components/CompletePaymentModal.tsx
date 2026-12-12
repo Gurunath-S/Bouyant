@@ -643,12 +643,6 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
                       {formatCurrency(totalBalanceDue)}
                     </span>
                   </div>
-                    {activeTdsAmount > 0 && (
-                 <div className="flex justify-between items-center text-teal-700 dark:text-teal-300 font-semibold">
-                   <span>TDS Deduction:</span>
-                   <span className="font-bold">−{formatCurrency(activeTdsAmount)}</span>
-                 </div>
-                  )}
                   <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center">
                     <span className="font-extrabold text-slate-800 dark:text-slate-200">
                       Total Payable Amount:

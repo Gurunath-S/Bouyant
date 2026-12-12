@@ -556,7 +556,7 @@ const amountText = hasAmount
         columns: [signature('SIGNATORY'), { width: '*', text: '' }, signature('SIGNATORY')],
       },
       {
-        text: '***This is a system-generated document. No signature is required.***',
+        text: '***This is a system-generated receipt. No signature is required.***',
         fontSize: 9,
         bold: true,
         color: '#334155',

@@ -377,7 +377,7 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
                 TDS Deduction
               </span>
               <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                (Client deducted TDS from total)
+                (Tax Deducted at Source)
               </span>
             </label>
 

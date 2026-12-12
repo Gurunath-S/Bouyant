@@ -399,7 +399,7 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
                 </div>
               ))}
              <p className="mt-2.5 text-center text-[11px] font-bold text-slate-700">
-              ***This is a system-generated document. No signature is required.***
+              ***This is a system-generated contract Form. No signature is required.***
             </p>
             </div>
           </div>

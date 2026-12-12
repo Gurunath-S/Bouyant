@@ -552,7 +552,47 @@ export const ReportsPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+                           {/* TDS RECONCILIATION ROW */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Overall TDS Deducted */}
+                <div className="bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-800/60 rounded-2xl p-5 shadow-xs relative overflow-hidden">
+                  <div className="flex justify-between items-start">
+                    <p className="text-xs font-bold text-teal-700 dark:text-teal-400 uppercase tracking-wider">
+                      Overall TDS Deducted
+                    </p>
+                    <div className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border border-teal-200 dark:border-teal-800">
+                      <IndianRupee className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <p className="text-2xl font-black font-mono text-teal-700 dark:text-teal-300 mt-2">
+                    {fmt(overview?.totalTdsDeducted)}
+                  </p>
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-2 block">
+                    Total government TDS deducted on verified NEFT payments
+                  </span>
+                </div>
 
+                {/* Net Received After TDS */}
+                <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl p-5 shadow-xs relative overflow-hidden">
+                  <div className="flex justify-between items-start">
+                    <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                      Net Bank Credited (After TDS)
+                    </p>
+                    <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                      <CheckCircle2 className="w-4 h-4" />
+                    </div>
+                  </div>
+                   <p className="text-base sm:text-lg font-black font-mono text-slate-800 dark:text-slate-100 mt-2 leading-snug">
+                    Received ({fmt(overview?.actualPaymentsReceived)}) − TDS ({fmt(overview?.totalTdsDeducted)}) ={' '}
+                    <span className="text-emerald-700 dark:text-emerald-400">
+                      {fmt(overview?.netPaymentsReceivedAfterTds)}
+                    </span>
+                  </p>
+                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 mt-2 block">
+                    Net Bank Credited: <span className="font-mono">{fmt(overview?.netPaymentsReceivedAfterTds)}</span>
+                  </span>
+                </div>
+              </div>
               {/* SECONDARY ROW: BOOKINGS & ENTITY VOLUMES */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl flex items-center justify-between">

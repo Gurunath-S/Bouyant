@@ -780,7 +780,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
 
         {/* RIGHT COLUMN: STICKY FINANCIAL PAYMENT SUMMARY CARD */}
         <div className="space-y-4">
-          <div className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white p-4 sm:p-5 rounded-2xl shadow-lg space-y-4 lg:sticky lg:top-4 border border-slate-200 dark:border-slate-700">
+          <div className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white p-4 sm:p-5 rounded-2xl shadow-lg space-y-4 lg:sticky lg:top-20 border border-slate-200 dark:border-slate-700">
             <h3 className="text-sm md:text-base font-bold uppercase tracking-wider text-[#012970] dark:text-blue-200 border-b border-slate-200 dark:border-white/10 pb-3">
               Payment Summary
             </h3>
@@ -900,14 +900,6 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                   )}
                 </div>
               )}
-              {activeTdsAmount > 0 && (
-                <div className="flex justify-between items-baseline gap-3 text-xs text-teal-700 dark:text-teal-300 font-semibold">
-                  <span>TDS Deduction:</span>
-                  <span className="font-mono tabular-nums font-bold whitespace-nowrap">
-                    −₹{activeTdsAmount.toLocaleString('en-IN')}
-                  </span>
-                </div>
-              )}
               {/* 6. Total Amount Payable Today */}
               <div className="flex justify-between items-baseline gap-3 border-t border-slate-200 dark:border-white/10 pt-2 font-bold text-slate-800 dark:text-slate-100">
                 <span className="text-base md:text-lg lg:text-sm xl:text-base">
@@ -990,7 +982,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                       ((onlineNeftDetails.tdsAmount || 0) <= 0 ||
                       (onlineNeftDetails.tdsAmount || 0) >= fullBookingTotal))))
                 }
-                className="w-full text-sm font-extrabold shadow-md hover:shadow-lg border-none py-3.5 rounded-2xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-[#9cc542] hover:bg-[#82aa30] text-[#012970]"
+                className="w-full text-xs sm:text-[13px] !whitespace-normal text-center leading-snug font-extrabold shadow-md hover:shadow-lg border-none px-3 py-3.5 rounded-2xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-[#9cc542] hover:bg-[#82aa30] text-[#012970]"
                 onClick={handlePayClick}
                 rightIcon={<ArrowRight className="w-4 h-4" />}
               >
@@ -1030,7 +1022,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                                 : isAdmin && paymentExecutionMethod === 'CHEQUE'
                                   ? `Pay Cheque for Approval (₹${payableToday.toLocaleString('en-IN')})`
                                   : isAdmin && paymentExecutionMethod === 'ONLINE_NEFT'
-                                    ? `Pay Online NEFT for Approval (₹${payableToday.toLocaleString('en-IN')})`
+                                    ? `Pay NEFT for Approval (₹${payableToday.toLocaleString('en-IN')})`
                                     : `Pay ₹${payableToday.toLocaleString('en-IN')} Now`}
               </Button>
 
