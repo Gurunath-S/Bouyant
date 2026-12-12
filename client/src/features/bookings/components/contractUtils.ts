@@ -375,11 +375,13 @@ const formatPaymentModeLabel = (
   const m = String(paymentMode || paymentMethod || '').toUpperCase();
   let label = 'ONLINE';
   if (m.includes('CHEQUE') || String(paymentMethod || '').toUpperCase().includes('CHEQUE')) label = 'CHEQUE';
-  else if (m.includes('DD')) label = 'DD';
-  else if (m.includes('CASH')) label = 'CASH';
-  else if (m.includes('RAZORPAY') || m.includes('ONLINE')) label = 'ONLINE';
-  if (status === 'PENDING' && label === 'CHEQUE') return 'CHEQUE (PENDING)';
-  return label;
+else if (m.includes('NEFT')) label = 'ONLINE NEFT';
+else if (m.includes('DD')) label = 'DD';
+else if (m.includes('CASH')) label = 'CASH';
+else if (m.includes('RAZORPAY') || m.includes('ONLINE')) label = 'ONLINE';
+if (status === 'PENDING' && label === 'CHEQUE') return 'CHEQUE (PENDING)';
+if (status === 'PENDING' && label === 'ONLINE NEFT') return 'ONLINE NEFT (PENDING)';
+return label;
 };
 
 const formatOnlineChannelLabel = (paymentMethod?: string | null): string => {
@@ -433,12 +435,12 @@ export function buildContractDataFromBooking(booking: Booking): ContractFormView
   );
 
   const relevantPayments = allPayments.filter(
-    (p) => p.status === 'SUCCESS' || (p.status === 'PENDING' && p.paymentMode === 'CHEQUE')
+   (p) => p.status === 'SUCCESS' || (p.status === 'PENDING' && (p.paymentMode === 'CHEQUE' || p.paymentMode === 'ONLINE_NEFT'))
   );
 
   const paymentRows: ContractPaymentRow[] = relevantPayments.map((p) => {
     const modeLabel = formatPaymentModeLabel(p.paymentMode, p.paymentMethod, p.status);
-    const bankBranch = modeLabel.startsWith('ONLINE')
+    const bankBranch = modeLabel === 'ONLINE'
       ? formatOnlineChannelLabel(p.paymentMethod)
       : p.bankName
       ? p.chequeNumber
@@ -451,7 +453,7 @@ export function buildContractDataFromBooking(booking: Booking): ContractFormView
       totalAmount: `₹${Number(p.amount || 0).toLocaleString('en-IN')}`,
       mode: modeLabel,
       bankBranch,
-      dated: formatDMY(p.paidAt || p.chequeDate || p.createdAt),
+      dated: formatDMY(p.paidAt || p.neftDate || p.chequeDate || p.createdAt),
     };
   });
 
@@ -537,6 +539,7 @@ export function buildContractDataFromPreview(params: {
   paymentType: 'FULL' | 'PARTIAL';
   partialPercentage?: number;
   paymentMode: 'ONLINE_RAZORPAY' | 'CASH' | 'CHEQUE'|'ONLINE_NEFT';
+  onlineNeftDetails?: { bankName?: string; neftDate?: string };
   chequeDetails?: { chequeNumber?: string; bankName?: string; chequeDate?: string };
   discountAmount?: number;
   discountType?: 'AMOUNT' | 'PERCENT';
@@ -545,7 +548,7 @@ export function buildContractDataFromPreview(params: {
   organizerName?: string;
   stallSpaceType?: 'BARE' | 'SHELL' | null;
 }): ContractFormViewData {
-  const { exhibition, company, stalls, paymentType, partialPercentage = 50, paymentMode, chequeDetails } = params;
+  const { exhibition, company, stalls, paymentType, partialPercentage = 50, paymentMode, chequeDetails,onlineNeftDetails } = params;
   const cfg: ExhibitionContractConfig = exhibition?.contractConfig || {};
 
   const stallRows = buildStallRows(stalls, params.stallSpaceType ?? company?.stallSpaceType);
@@ -568,7 +571,14 @@ export function buildContractDataFromPreview(params: {
   const billGst = Math.round(discountedBillBase * 0.18);
   const payableToday = discountedBillBase + billGst;
 
-  const modeLabel = paymentMode === 'CASH' ? 'CASH' : paymentMode === 'CHEQUE' ? 'CHEQUE' : 'ONLINE';
+   const modeLabel =
+    paymentMode === 'CASH'
+      ? 'CASH'
+      : paymentMode === 'CHEQUE'
+      ? 'CHEQUE'
+      : paymentMode === 'ONLINE_NEFT'
+      ? 'ONLINE NEFT'
+      : 'ONLINE';
   const bankBranch =
     paymentMode === 'CHEQUE'
       ? chequeDetails?.bankName
@@ -576,6 +586,8 @@ export function buildContractDataFromPreview(params: {
           ? `${chequeDetails.bankName} (Chq #${chequeDetails.chequeNumber})`
           : chequeDetails.bankName
         : ''
+      : paymentMode === 'ONLINE_NEFT'
+      ? onlineNeftDetails?.bankName || ''
       : paymentMode === 'CASH'
       ? 'OFFICE COUNTER'
       : 'RAZORPAY';
@@ -583,6 +595,10 @@ export function buildContractDataFromPreview(params: {
     paymentMode === 'CHEQUE'
       ? chequeDetails?.chequeDate
         ? formatDMY(chequeDetails.chequeDate)
+        : ''
+      : paymentMode === 'ONLINE_NEFT'
+      ? onlineNeftDetails?.neftDate
+        ? formatDMY(onlineNeftDetails.neftDate)
         : ''
       : formatDMY(new Date());
 

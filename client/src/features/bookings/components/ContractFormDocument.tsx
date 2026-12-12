@@ -320,28 +320,28 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
 
             <div className="space-y-2 text-[9.5px]">
               {data.paymentRows.map((row, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-1.5 items-baseline">
-                  <div className="col-span-3 flex items-baseline gap-1">
-                    <span className="shrink-0">TOTAL AMOUNT</span>
-                    <span className="flex-1 border-b border-slate-700 font-mono font-bold text-center min-h-[14px]">
+                               <div key={idx} className="flex items-baseline gap-2">
+                  <div className="w-[21%] flex items-baseline gap-1 shrink-0">
+                    <span className="shrink-0 text-[8.5px]">TOTAL AMOUNT</span>
+                    <span className="flex-1 border-b border-slate-700 font-mono font-bold text-center min-h-[14px] whitespace-nowrap">
                       {row.isEmpty ? '' : row.totalAmount}
                     </span>
                   </div>
-                  <div className="col-span-3 flex items-baseline gap-1">
-                    <span className="shrink-0">CASH/ONLINE/CHEQUE/DD</span>
-                    <span className="flex-1 border-b border-slate-700 font-bold text-center min-h-[14px] truncate">
+                  <div className="w-[33%] flex items-baseline gap-1 shrink-0">
+                    <span className="shrink-0 text-[8.5px]">CASH/ONLINE/CHEQUE/DD/NEFT</span>
+                    <span className="flex-1 border-b border-slate-700 font-bold text-center min-h-[14px] text-[9px] whitespace-nowrap">
                       {row.isEmpty ? '' : row.mode}
                     </span>
                   </div>
-                  <div className="col-span-4 flex items-baseline gap-1">
-                    <span className="shrink-0">BANK / BRANCH</span>
+                  <div className="w-[28%] flex items-baseline gap-1 min-w-0">
+                    <span className="shrink-0 text-[8.5px]">BANK / BRANCH</span>
                     <span className="flex-1 border-b border-slate-700 font-semibold text-center min-h-[14px] truncate">
                       {row.isEmpty ? '' : row.bankBranch}
                     </span>
                   </div>
-                  <div className="col-span-2 flex items-baseline gap-1">
-                    <span className="shrink-0">DATED</span>
-                    <span className="flex-1 border-b border-slate-700 font-mono font-semibold text-center min-h-[14px]">
+                  <div className="w-[18%] flex items-baseline gap-1 shrink-0">
+                    <span className="shrink-0 text-[8.5px]">DATED</span>
+                    <span className="flex-1 border-b border-slate-700 font-mono font-semibold text-center min-h-[14px] whitespace-nowrap">
                       {row.isEmpty ? '' : row.dated}
                     </span>
                   </div>

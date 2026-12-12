@@ -42,6 +42,7 @@ interface ReceiptPdfData {
     transactionId?: string;
     chequeNumber?: string;
     chequeDate?: Date | string;
+    neftDate?: Date | string;
     bankName?: string;
   };
 
@@ -117,7 +118,7 @@ static buildReceiptPdfData(
      chequeDate: payment?.chequeDate
       ? new Date(payment.chequeDate)
       : undefined,
-
+      neftDate: payment?.neftDate ? new Date(payment.neftDate) : undefined,
       bankName: payment?.bankName || '',
     },
 
@@ -161,23 +162,27 @@ static buildDocDefinition(data: ReceiptPdfData): TDocumentDefinitions {
   // ---------- PAYMENT MODE ----------
   const mode = String(data.paymentInfo.paymentMode || '').toLowerCase();
   const isCash = mode.includes('cash');
+   const isNeft = !isCash && mode.includes('neft');
   const isCheque =
-    !isCash && (mode.includes('cheque') || mode.includes('check') || mode.includes('bank'));
-  const isOnline = !isCash && !isCheque && /razorpay|online|gpay|upi|card/.test(mode);
-
-  const hasAmount =
-    data.paymentInfo.amount !== undefined &&  data.paymentInfo.amount !== null && `${ data.paymentInfo.amount}` !== '';
-  const amountText = hasAmount
-    ? new Intl.NumberFormat('en-IN', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(Number( data.paymentInfo.amount))
-    : '';
-
-  const chequeText = isCheque
+    !isCash && !isNeft && (mode.includes('cheque') || mode.includes('check') || mode.includes('bank'));
+  const isBankTransfer = isCheque || isNeft;
+  const isOnline = !isCash && !isBankTransfer && /razorpay|online|gpay|upi|card/.test(mode);
+ const hasAmount =
+  data.paymentInfo.amount !== undefined &&
+  data.paymentInfo.amount !== null &&
+  `${data.paymentInfo.amount}` !== '';
+const amountText = hasAmount
+  ? new Intl.NumberFormat('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(data.paymentInfo.amount))
+  : '';
+  const chequeText = isNeft
+    ? formatDate(data.paymentInfo.neftDate)
+    : isCheque
     ? [data.paymentInfo.chequeNumber, formatDate(data.paymentInfo.chequeDate)].filter(Boolean).join(' / ')
     : '';
-  const bankText = isCheque ? data.paymentInfo.bankName || '' : '';
+  const bankText = isBankTransfer ? data.paymentInfo.bankName || '' : '';
   const onlineDateText = isOnline ? formatDate(data.receiptDate) : '';
   const onlineMethod = isOnline ? (data.paymentInfo.razorpayMethod || '').toUpperCase() : '';
   const onlineTitle = onlineMethod ? `ONLINE RAZORPAY (${onlineMethod})` : 'ONLINE RAZORPAY';
@@ -474,10 +479,10 @@ static buildDocDefinition(data: ReceiptPdfData): TDocumentDefinitions {
   const bankCol: Content = {
     width: '*',
     stack: [
-      checkboxTitle('BANK TRANSFER / CHEQUE', isCheque),
-      underlineRow('CHEQUE NO / DATE:', chequeText, 110, 8, 22),
-      underlineRow('BANK / BRANCH:', bankText, 110, 4, 22),
-      amountBox(110, 8, isCheque ? amountText : ''),
+      checkboxTitle(isNeft ? 'BANK TRANSFER / NEFT' : 'BANK TRANSFER / CHEQUE', isBankTransfer),
+      underlineRow(isNeft ? 'NEFT DATE:' : 'CHEQUE NO / DATE:', chequeText, 110, 8, 22),
+      underlineRow('BANK / BRANCH:', bankText, 110, 8, 22),
+      amountBox(110, 8, isBankTransfer ? amountText : ''),
     ],
   };
 

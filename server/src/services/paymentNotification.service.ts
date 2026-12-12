@@ -17,6 +17,7 @@ static async sendPaymentEmails(emailData: {
   newPaidAmount?: Prisma.Decimal;
   isInitialPayment?: boolean;
   isRejectedCheque?:boolean
+  isRejectedNeft?: boolean;
   rejectionReason?:string
   initialCredentials?: AccountCredentialsEmailPayload | null;
 }): Promise<void> {
@@ -30,6 +31,7 @@ static async sendPaymentEmails(emailData: {
     newPaidAmount,
     isInitialPayment = true,
     isRejectedCheque=false,
+    isRejectedNeft = false,
     rejectionReason,
     initialCredentials = null,
   } = emailData;
@@ -40,14 +42,19 @@ static async sendPaymentEmails(emailData: {
       const grandTotalNum = Number(booking.grandTotal || 0);
       // 👇 isRejectedCheque or isPendingCheque aana cheque amount-ah add panna koodadhu!
            // 1. Cheque payment-aa nu check panrom
-    const isCheque = payment.paymentMode === 'CHEQUE';
-    const isPendingCheque = isCheque && payment.status === 'PENDING';
-    
-      const cumulativePaidNum = (isRejectedCheque || isPendingCheque)
-        ? Number(booking.paidAmount || 0)
-        : newPaidAmount
-        ? newPaidAmount.toNumber()
-        : Number(booking.paidAmount || 0) + paymentAmount.toNumber();
+   const isCheque = payment.paymentMode === 'CHEQUE';
+   const isPendingCheque = isCheque && payment.status === 'PENDING';
+   const isNeft = payment.paymentMode === 'ONLINE_NEFT';
+   const isPendingNeft = isNeft && payment.status === 'PENDING';
+
+   const isPendingOffline = isPendingCheque || isPendingNeft;
+   const isRejectedOffline = isRejectedCheque || isRejectedNeft;
+
+   const cumulativePaidNum = (isRejectedOffline || isPendingOffline)
+      ? Number(booking.paidAmount || 0)
+      : newPaidAmount
+      ? newPaidAmount.toNumber()
+      : Number(booking.paidAmount || 0) + paymentAmount.toNumber();
 
       const calculatedPercentage =
         grandTotalNum > 0
@@ -68,11 +75,17 @@ static async sendPaymentEmails(emailData: {
         ? new Date(payment.chequeDate).toISOString().slice(0, 10) 
         : '',
     } : undefined;
+    const neftDetails = isNeft ? {
+      bankName: payment.bankName || 'N/A',
+      neftDate: payment.neftDate
+        ? new Date(payment.neftDate).toISOString().slice(0, 10)
+        : '',
+    } : undefined;
 
-      const isFullyPaid =
-        !isPendingCheque &&
-        !isRejectedCheque &&
-        (finalBalance ? finalBalance.lte(0) : Number(booking.balanceAmount || 0) <= 0);
+     const isFullyPaid =
+    !isPendingOffline &&
+    !isRejectedOffline &&
+    (finalBalance ? finalBalance.lte(0) : Number(booking.balanceAmount || 0) <= 0);
 
       const invoiceNumber =
         isFullyPaid && invoice?.invoiceNumber
@@ -193,6 +206,9 @@ static async sendPaymentEmails(emailData: {
              isPendingCheque,
              chequeDetails,
              isRejectedCheque,
+             isPendingNeft,
+             neftDetails,
+             isRejectedNeft,
              rejectionReason,
              nextPaymentDate: payment.nextPaymentDate||null
           });
@@ -209,7 +225,7 @@ static async sendPaymentEmails(emailData: {
         );
       }
 
-      if (initialCredentials && !isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS') {
+      if (initialCredentials && !isPendingOffline && !isRejectedOffline && payment.status === 'SUCCESS') {
         try {
           await EmailService.sendAccountCredentialsEmail(initialCredentials);
         } catch (credErr: any) {
@@ -310,6 +326,9 @@ static async sendPaymentEmails(emailData: {
             isPendingCheque,
             chequeDetails,
             isRejectedCheque,
+            isPendingNeft,
+            neftDetails,
+            isRejectedNeft,
             rejectionReason,
             nextPaymentDate: payment.nextPaymentDate||null
           });
@@ -332,8 +351,9 @@ static async sendPaymentEmails(emailData: {
 
       // Only send invoice notification on WhatsApp when full payment is completed
       const isPendingCheque = payment.paymentMode === 'CHEQUE' && payment.status === 'PENDING';
+      const isPendingNeft = payment.paymentMode === 'ONLINE_NEFT' && payment.status === 'PENDING';
       const isFullBalanceSettled = finalBalance ? finalBalance.lte(0) : Number(booking.balanceAmount || 0) <= 0;
-      const canSendWhatsapp =!isPendingCheque && !isRejectedCheque && payment.status === 'SUCCESS' && (isFullBalanceSettled ? invoice !== null : Boolean(receipt?.id));
+      const canSendWhatsapp = !isPendingCheque && !isPendingNeft && !isRejectedCheque && !isRejectedNeft && payment.status === 'SUCCESS' && (isFullBalanceSettled ? invoice !== null : Boolean(receipt?.id));
 
       if (canSendWhatsapp) {
         try {

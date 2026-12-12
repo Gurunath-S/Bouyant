@@ -1862,7 +1862,7 @@ export class PaymentsService {
         // CASE B: CHEQUE VERIFIED Or Online Neft (Approval & Credit Amount)
         // ==============================================================
         // Calculate paid and balance in paise to avoid floating-point errors
-            const currentPaidInPaise = Math.round(Number(booking.paidAmount) * 100);
+      const currentPaidInPaise = Math.round(Number(booking.paidAmount) * 100);
       const chequeorNeftAmountInPaise = Math.round(Number(payment.amount) * 100);
       const tdsAmountInPaise = Math.round(Number(payment.tdsAmount || 0) * 100);
       const grandTotalInPaise = Math.round(Number(booking.grandTotal) * 100);
@@ -1973,29 +1973,30 @@ export class PaymentsService {
 
 
     // Send email notifications asynchronously after transaction commits
-    // if (result.isApproval && result.emailData) {
-    //   setImmediate(() => {
-    //     void PaymentNotificationService.sendPaymentEmails(result.emailData).catch((err) => {
-    //       console.error('Cheque verification confirmation email failed:', err);
-    //     });
-    //   });
-    // } else if (!result.isApproval) {
-    //   // 👇 REJECTION EMAIL: Using the SAME TEMPLATE with Rejection Flag & Stall details!
-    //   setImmediate(() => {
-    //     void PaymentNotificationService.sendPaymentEmails({
-    //       booking: result.booking,
-    //       payment: result.payment,
-    //       invoice: null, // No invoice for rejected cheque
-    //       receipt: null,
-    //       paymentAmount: new Prisma.Decimal(result.payment.amount),
-    //       finalBalance: new Prisma.Decimal(result.booking.balanceAmount),
-    //       isRejectedCheque: true,
-    //       rejectionReason: rejectionReason || (result.payment.paymentMode === PaymentMode.ONLINE_NEFT ? 'Online NEFT rejected by SuperAdmin' : 'Cheque bounced or signature mismatch'),
-    //     }).catch((err) => {
-    //       console.error('Cheque rejection alert email failed:', err);
-    //     });
-    //   });
-    // }
+    if (result.isApproval && result.emailData) {
+      setImmediate(() => {
+        void PaymentNotificationService.sendPaymentEmails(result.emailData).catch((err) => {
+          console.error('Cheque verification confirmation email failed:', err);
+        });
+      });
+    } else if (!result.isApproval) {
+      // 👇 REJECTION EMAIL: Using the SAME TEMPLATE with Rejection Flag & Stall details!
+      setImmediate(() => {
+        void PaymentNotificationService.sendPaymentEmails({
+          booking: result.booking,
+          payment: result.payment,
+          invoice: null, // No invoice for rejected cheque
+          receipt: null,
+          paymentAmount: new Prisma.Decimal(result.payment.amount),
+          finalBalance: new Prisma.Decimal(result.booking.balanceAmount),
+          isRejectedCheque: result.payment.paymentMode === PaymentMode.CHEQUE,
+          isRejectedNeft: result.payment.paymentMode === PaymentMode.ONLINE_NEFT,
+          rejectionReason: rejectionReason || (result.payment.paymentMode === PaymentMode.ONLINE_NEFT ? 'Online NEFT rejected by SuperAdmin' : 'Cheque bounced or signature mismatch'),
+        }).catch((err) => {
+          console.error('Cheque rejection alert email failed:', err);
+        });
+      });
+    }
    const methodLabel = result.payment.paymentMode === PaymentMode.ONLINE_NEFT ? 'Online NEFT' : 'Cheque';
     return {
       success: true,
@@ -2329,6 +2330,15 @@ export class PaymentsService {
         return {
           payment,
           booking: updatedBooking,
+          emailData: {
+            booking: { ...updatedBooking, stalls: booking.stalls, company: booking.company, exhibition: booking.exhibition },
+            payment,
+            invoice: null, // clearance aagura varaikkum invoice illa
+            receipt: null,
+            paymentAmount: new Prisma.Decimal(amount),
+            finalBalance: new Prisma.Decimal(booking.balanceAmount),
+            isInitialPayment: false, // It's balance payment!
+          },
         };
       },
       {
@@ -2336,7 +2346,13 @@ export class PaymentsService {
         isolationLevel: 'Serializable',
       }
     );
-
+   if (result.emailData) {
+      setImmediate(() => {
+        void PaymentNotificationService.sendPaymentEmails(result.emailData).catch((err) => {
+          console.error('Balance neft pending email failed:', err);
+        });
+      });
+    }
     return {
       success: true,
       message: 'Online NEFT balance payment submitted successfully. Awaiting SuperAdmin verification.',

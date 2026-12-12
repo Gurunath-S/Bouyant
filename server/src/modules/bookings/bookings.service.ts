@@ -1335,18 +1335,18 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
     );
 
     // Step 6: Send cheque pending approval notifications
-    // if (resultNeft.emailData) {
-    //   setImmediate(() => {
-    //     void PaymentNotificationService
-    //       .sendPaymentEmails(resultNeft.emailData)
-    //       .catch((err: unknown) => {
-    //         console.error(
-    //           'Online Neft pending notification failed:',
-    //           err
-    //         );
-    //       });
-    //   });
-    // }
+    if (resultNeft.emailData) {
+      setImmediate(() => {
+        void PaymentNotificationService
+          .sendPaymentEmails(resultNeft.emailData)
+          .catch((err: unknown) => {
+            console.error(
+              'Online Neft pending notification failed:',
+              err
+            );
+          });
+      });
+    }
 
     // Step 7: Return response to frontend
     return {
@@ -2922,6 +2922,7 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
               chequeNumber: true,
               bankName: true,
               chequeDate: true,
+              neftDate:true,
               referenceNote: true,
               paidAt: true,
               createdAt: true,
