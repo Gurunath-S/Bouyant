@@ -78,7 +78,6 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
   const grandTotal = Number(booking?.grandTotal || 0);
   const paidAmount = Number(booking?.paidAmount || 0);
   const totalBalanceDue = Number(booking?.balanceAmount || Math.max(0, grandTotal - paidAmount));
-  const baseBalanceDue = Math.round(totalBalanceDue / 1.18);
   const stallNumbers = booking?.stalls?.map((s) => s.stall?.stallNumber || s.stallId).join(', ') || 'Assigned Booth';
 
   const dueDateBounds = useMemo(
@@ -86,15 +85,15 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
     [booking?.exhibition]
   );
 
-  useEffect(() => {
-    if (isOpen && booking && baseBalanceDue > 0) {
-      setPaymentOption('full');
-      setCustomAmount(String(baseBalanceDue));
-      setNextDueDate(dueDateBounds.recommendedDate);
-      setError(null);
-      setSuccessMessage(null);
-    }
-  }, [isOpen, booking, baseBalanceDue, dueDateBounds.recommendedDate]);
+ useEffect(() => {
+  if (isOpen && booking && totalBalanceDue > 0) {
+    setPaymentOption('full');
+    setCustomAmount(String(totalBalanceDue));
+    setNextDueDate(dueDateBounds.recommendedDate);
+    setError(null);
+    setSuccessMessage(null);
+  }
+}, [isOpen, booking, totalBalanceDue, dueDateBounds.recommendedDate]);
 
     const totalPayableAmount = useMemo(() => {
     if (paymentOption === 'full') return totalBalanceDue;
@@ -221,8 +220,8 @@ export const CompletePaymentModal: React.FC<CompletePaymentModalProps> = ({
         setError('Please enter a valid custom payment amount greater than ₹0.');
         return;
       }
-      if (enteredAmount > baseBalanceDue) {
-        setError(`Custom amount cannot exceed the remaining balance of ₹${baseBalanceDue.toLocaleString('en-IN')}.`);
+      if (enteredAmount > totalBalanceDue) {
+        setError(`Custom amount cannot exceed the remaining balance of ₹${totalBalanceDue.toLocaleString('en-IN')}.`);
         return;
       }
     }
