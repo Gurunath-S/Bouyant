@@ -28,7 +28,8 @@ export interface CreateBookingPayload {
   discountAmount?: number;
   discountType?: 'PERCENT' | 'AMOUNT';
   paymentType: 'Partial' | 'FullPayment';
-  percentage: number;
+  percentage?: number;
+  customAdvanceAmount?: number;
   confirmDirectly?: boolean;
   paymentMethod?: string;
   paymentMode?: PaymentExecutionMethod;

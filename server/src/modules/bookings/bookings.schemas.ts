@@ -29,6 +29,11 @@ export const CreateBookingSchema = z.object({
     .max(100, 'Payment percentage cannot exceed 100%')
     .optional()
     .default(100),
+    
+  customAdvanceAmount: z
+    .number({ invalid_type_error: 'Advance amount must be a number' })
+    .min(1, 'Minimum advance amount is ₹1')
+    .optional(),
 
   // Admin / Staff / SuperAdmin only — bypass Razorpay and directly confirm the booking
   confirmDirectly: z.boolean().optional().default(false),

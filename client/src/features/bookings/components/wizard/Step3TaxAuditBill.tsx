@@ -87,7 +87,6 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   const [referenceNote, setReferenceNote] = useState('');
   const [nextPaymentDate, setNextPaymentDate] = useState<Date | null>(null);
   const [dateError, setDateError] = useState(false);
-
   const dueDateBounds = React.useMemo(
     () => getPaymentDueDateBounds(exhibition),
     [exhibition]
@@ -107,8 +106,11 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   }, [nextPaymentDateStr, minDate, maxDate, deadlineDate]);
 
   const basePrice = selectedStalls.reduce((sum, s) => sum + Number(s.price), 0);
+  const [customAdvanceInput, setCustomAdvanceInput] = useState<string>(() =>
+    String(Math.round((basePrice + Math.round(basePrice * 0.18)) / 2))
+  );
   const isPartial = paymentType === 'PARTIAL';
-  const effectivePartialPercent = Math.max(10, Math.min(99, partialPercentage||50));
+  
 
   // Discount and admin controls are only shown when the parent explicitly enables them
   // (i.e. booking opened from the admin dashboard). Never shown on the public booking wizard,
@@ -120,10 +122,18 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   const fullSgst = fullTotalGst - fullCgst;
   const fullBookingTotal = basePrice + fullTotalGst;
 
-  // 2. Base payable before discount (Full = 59,000 | 50% Partial = 29,500)
+    const parsedCustomAdvance = Math.round(Number(customAdvanceInput || 0));
+  const maxAdvanceAllowed = Math.max(0, fullBookingTotal - 1);
+  const isAdvanceAmountValid =
+    !isPartial || (parsedCustomAdvance >= 1 && parsedCustomAdvance <= maxAdvanceAllowed);
+
+  // 2. Base payable before discount (Full = 59,000 | Partial = custom amount 1..58,999)
   const billBaseAmount = isPartial
-    ? Math.round(fullBookingTotal * (effectivePartialPercent / 100))
+    ? Math.min(Math.max(parsedCustomAdvance, 0), maxAdvanceAllowed)
     : fullBookingTotal;
+
+  const effectivePartialPercent =
+    fullBookingTotal > 0 ? Math.round((billBaseAmount / fullBookingTotal) * 100) : 0;
 
   // 3. Discount applied AFTER GST on today's payable amount
   const discountAmount = isAdmin
@@ -200,6 +210,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
         }),
       paymentType: apiPaymentType,
       percentage: isPartial ? effectivePartialPercent : 100,
+      ...(isPartial && { customAdvanceAmount: billBaseAmount }),
       confirmDirectly: isOffline,
       paymentMethod: isDirectOffline ? offlineMethod : undefined,
       paymentMode: effectivePaymentMethod,
@@ -479,9 +490,6 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <span className="font-extrabold text-[#012970] dark:text-slate-100 text-xs">Partial Advance Payment</span>
-                    <span className="text-[9px] bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-extrabold px-1.5 py-0.5 rounded">
-                      &gt; 10% Required
-                    </span>
                   </div>
                   <input type="radio" checked={paymentType === 'PARTIAL'} onChange={() => setPaymentType('PARTIAL')} className="text-[#09539b]" />
                 </div>
@@ -501,24 +509,35 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
             {/* Partial Payment Configuration Block */}
             {paymentType === 'PARTIAL' && (
               <div className="p-4 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 rounded-2xl space-y-3 animate-in fade-in">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Quick Select Advance Percentage:</label>
-                  <div className="flex items-center gap-2">
-                    {[50, 60, 75].map((pct) => (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => setPartialPercentage(pct)}
-                        className={`px-3 py-1 rounded-lg text-xs font-black transition-all ${
-                          partialPercentage === pct
-                            ? 'bg-[#09539b] text-white shadow-xs'
-                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        {pct}%
-                      </button>
-                    ))}
+                               <div className="space-y-1.5">
+                  <label htmlFor="customAdvanceAmount" className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+                    Enter Advance Payment Amount (Min: ₹1, Max: ₹{maxAdvanceAllowed.toLocaleString('en-IN')}) <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">₹</span>
+                    <input
+                      id="customAdvanceAmount"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder={`e.g. ${Math.round(fullBookingTotal / 2)}`}
+                      value={customAdvanceInput}
+                      onChange={(e) => {
+                        const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
+                        setCustomAdvanceInput(digitsOnly);
+                      }}
+                      className={`w-full pl-8 pr-12 py-2.5 text-sm font-mono font-bold rounded-xl border ${
+                        !isAdvanceAmountValid
+                          ? 'border-red-500 ring-2 ring-red-400/30'
+                          : 'border-slate-300 dark:border-slate-600'
+                      } bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#09539b]`}
+                    />
+                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">INR</span>
                   </div>
+                  {!isAdvanceAmountValid && (
+                    <p className="text-[11px] font-bold text-red-600 dark:text-red-400">
+                      Please enter an advance amount between ₹1 and ₹{maxAdvanceAllowed.toLocaleString('en-IN')}.
+                    </p>
+                  )}
                 </div>
 
            <div className="p-3 bg-white dark:bg-slate-800/90 rounded-xl border border-amber-200/80 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -565,35 +584,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               </p>
             )
           )}
-              {user && user?.role!=='CLIENT'&&(
-                <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-3 rounded-xl border border-amber-200 dark:border-amber-800">
-                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Custom Advance %:</span>
-                   <input
-                    type="number"
-                    min="10"
-                    max="99"
-                    placeholder="10"
-                    value={partialPercentage || ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === '') {
-                        setPartialPercentage(0);
-                        return;
-                      }
-                      const num = parseInt(val, 10);
-                      if (!isNaN(num)) {
-                        setPartialPercentage(num > 99 ? 99 : num);
-                      }
-                    }}
-                    className="w-20 px-2.5 py-1 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg font-mono font-bold text-xs text-center text-slate-900 dark:text-slate-100"
-                  />
-                  <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                    (Advance Total: <b className="font-mono text-[#09539b] dark:text-blue-400 font-extrabold">₹{effectiveBillBase.toLocaleString('en-IN')}</b> • Balance Total:{' '}
-                    <b className="font-mono text-slate-800 dark:text-slate-200 font-extrabold">₹{remainingBalance.toLocaleString('en-IN')}</b>, incl. GST)
-                  </span>
-                </div>
-              )}
-                
+               
+              {isAdvanceAmountValid && (
                 <div className="p-3 bg-amber-100/70 dark:bg-amber-950/60 border-l-4 border-amber-500 rounded-r-xl text-xs text-amber-900 dark:text-amber-200 font-medium flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
                   <div>
@@ -612,6 +604,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                     )}
                   </div>
                 </div>
+              )}
               </div>
             )}
                     {/* Optional Reference / Remarks Note (For all payment modes) */}
@@ -906,7 +899,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                   {isPartial ? `Total Payable Today (${effectivePartialPercent}%):` : 'Total Amount Payable Today:'}
                 </span>
                 <span className="font-mono tabular-nums text-base md:text-lg lg:text-base xl:text-lg text-[#012970] dark:text-[#9cc542] whitespace-nowrap">
-                  ₹{payableToday.toLocaleString('en-IN')}
+                  {isAdvanceAmountValid ? `₹${payableToday.toLocaleString('en-IN')}` : '—'}
                 </span>
               </div>
 
@@ -915,7 +908,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                   <div className="flex justify-between items-baseline gap-3 text-xs md:text-sm lg:text-[11px] xl:text-xs text-amber-700 dark:text-amber-200 pt-1 border-t border-slate-100 dark:border-white/5">
                     <span>Remaining Balance Due:</span>
                     <span className="font-mono tabular-nums font-bold whitespace-nowrap">
-                      ₹{remainingBalance.toLocaleString('en-IN')}
+                      {isAdvanceAmountValid ? `₹${remainingBalance.toLocaleString('en-IN')}` : '—'}
                     </span>
                   </div>
                   <p className="text-[11px] md:text-xs lg:text-[10px] xl:text-[11px] text-amber-600 dark:text-amber-300 font-medium italic pt-0.5">
@@ -966,7 +959,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 variant="primary"
                 size="lg"
                 disabled={
-                  payableToday <= 0 ||
+                  payableToday <= 0 ||!isAdvanceAmountValid ||
                   (isPartial && (nextPaymentDate === null || Boolean(dueDateValidationError))) ||
                   (isAdmin &&
                     paymentExecutionMethod === 'CHEQUE' &&
@@ -988,6 +981,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
               >
                 {payableToday <= 0
                   ? 'No Payment Required'
+                  : !isAdvanceAmountValid
+                    ? 'Enter Valid Advance Amount'
                   : isPartial && nextPaymentDate === null
                     ? 'Select Due Date to Pay'
                     : isPartial && dueDateValidationError

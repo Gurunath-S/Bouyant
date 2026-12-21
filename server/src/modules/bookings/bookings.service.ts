@@ -1383,19 +1383,20 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
     const isPartial = input.paymentType === 'PARTIAL';
     let paymentBaseAmount = fullBookingTotal;
 
-    if (isPartial) {
-      if (input.percentage === undefined) {
+        if (isPartial) {
+      if (input.customAdvanceAmount === undefined) {
         throw ApiError.badRequest(
-          'Percentage is required for partial payment.'
+          'Advance amount is required for partial payment.'
         );
       }
 
-      const percentage = new Prisma.Decimal(input.percentage);
-      const rawPayable = fullBookingTotal
-        .mul(percentage)
-        .div(100)
-        .toNumber();
-      paymentBaseAmount = new Prisma.Decimal(Math.round(rawPayable));
+      const customAmt = new Prisma.Decimal(Math.round(input.customAdvanceAmount));
+      if (customAmt.lt(1) || customAmt.gte(fullBookingTotal)) {
+        throw ApiError.badRequest(
+          `Advance amount must be between ₹1 and ₹${fullBookingTotal.sub(1).toFixed(0)}.`
+        );
+      }
+      paymentBaseAmount = customAmt;
     }
 
     // --------------------------------------------------
