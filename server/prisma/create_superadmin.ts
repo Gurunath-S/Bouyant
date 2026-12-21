@@ -8,7 +8,7 @@ const SUPERADMIN_CONFIG = {
   name: 'Platform Super Admin',
   phone: '+919876500001',
   spcode: 'SA01',
-  password: 'password123',
+  password: 'Password123!',
 };
 
 async function main() {
