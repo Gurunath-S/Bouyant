@@ -6,7 +6,7 @@ const SUPERADMIN_CONFIG = {
   email: 'superadmin@buoyantmedia.com',
   username: 'superadmin',
   name: 'Platform Super Admin',
-  phone: '+919876500001',
+  phone: '9876500001',
   spcode: 'SA01',
   password: 'Password123!',
 };
