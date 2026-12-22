@@ -123,7 +123,6 @@ export class InvoicesService {
     // 1. Direct match by Invoice ID, Invoice Number, or Payment ID / Reference
     let invoice: any = await prisma.invoice.findFirst({
       where: {
-        isDeleted: false,
         OR: [
           { id: identifier },
           { invoiceNumber: identifier },
@@ -301,7 +300,6 @@ static async listUserInvoices(userOrUserId: TokenPayload | string,search:string=
     // Invoices are only given/shown if payment actually happened
     const whereClause: any = {
       companyId,
-      isDeleted: false,
       OR: [
         { payment: { status: 'SUCCESS' } },
         { status: 'PAID' },
@@ -450,9 +448,7 @@ const [invoices, total] = await Promise.all([
       rawLimit = limitArg;
     }
 
-    const andConditions: any[] = [
-      { isDeleted: false },
-    ];
+    const andConditions: any[] = [];
 
       // 👇 ADD THIS: Filter invoices by staff's own bookings
     if (options && typeof options === 'object' && options.staffUserId) {

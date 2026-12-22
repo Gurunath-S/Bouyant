@@ -474,9 +474,7 @@ export const AdminBookingsPage: React.FC = () => {
                             </button>
                           )}
 
-                          {isSuperAdmin &&
-                            (b.paymentStatus === 'UNPAID' || b.status === 'CANCELLED' || b.status === 'EXPIRED') && (b.status!=="PENDING_CHEQUE_VERIFICATION")&& (b.status !== 'PENDING_ONLINE_NEFT_VERIFICATION')&&
-                            Number(b.paidAmount || 0) <= 0 && (
+                          {isSuperAdmin && (
                               <button
                                 type="button"
                                 onClick={(e) => {

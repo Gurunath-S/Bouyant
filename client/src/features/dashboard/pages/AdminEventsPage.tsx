@@ -8,6 +8,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { TablePagination } from '../../../components/ui/TablePagination';
 import { Tooltip } from '../../../components/ui/Tooltip';
 import { formatDisplayDate } from '../../../utils/date';
+import { useAuthStore } from '../../../stores/authStore';
 import {
   Layers,
   Plus,
@@ -62,7 +63,8 @@ export const AdminEventsPage: React.FC = () => {
   const location = useLocation();
   const [exhibitions, setExhibitions] = useState<Exhibition[]>([]);
   const [loading, setLoading] = useState(true);
-
+  const user = useAuthStore((state) => state.user);
+  const isSuperAdmin = user?.role === 'SUPERADMIN';
   // Delete modal state
   const [exhibitionToDelete, setExhibitionToDelete] = useState<Exhibition | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -591,19 +593,21 @@ export const AdminEventsPage: React.FC = () => {
                     </Tooltip>
 
                     {/* Delete Button */}
-                    <Tooltip content="Delete Exhibition" description="Permanently delete this event and its draft floor plan" position="top">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeleteError(null);
-                          setExhibitionToDelete(e);
-                        }}
-                        className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 hover:border-rose-300 dark:hover:border-rose-700 rounded-lg shadow-2xs transition-all cursor-pointer"
-                        aria-label="Delete Exhibition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </Tooltip>
+                    {isSuperAdmin && e.status === 'DRAFT' && (
+                      <Tooltip content="Delete Exhibition" description="Permanently delete this event and its draft floor plan" position="top">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteError(null);
+                            setExhibitionToDelete(e);
+                          }}
+                          className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 hover:border-rose-300 dark:hover:border-rose-700 rounded-lg shadow-2xs transition-all cursor-pointer"
+                          aria-label="Delete Exhibition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </Tooltip>
+                    )}
                   </div>
                 </td>
               </tr>

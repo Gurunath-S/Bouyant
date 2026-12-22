@@ -70,3 +70,10 @@ export const optionalAuth = async (
     next();
   }
 };
+
+export const requireSuperAdmin = (req: any, res: any, next: any) => {
+ if (req.user?.role?.toUpperCase() !== 'SUPERADMIN') {
+    return res.status(403).json({ message: 'Only SuperAdmin can permanently delete.' });
+  }
+  next();
+};
