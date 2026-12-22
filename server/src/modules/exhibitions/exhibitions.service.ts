@@ -1,8 +1,8 @@
-import { prisma } from '../../config/db.js';
+import { prisma,} from '../../config/db.js';
 import { ApiError } from '../../utils/apiError.js';
 import { StallsService } from '../stalls/stalls.service.js';
 import { CreateExhibitionInput, UpdateExhibitionInput } from './exhibitions.schemas.js';
-
+import {BookingStatus} from '@prisma/client';
 export class ExhibitionsService {
   static async listExhibitions(status?: string, search = '',page?:number,limit?:number) {
     // Auto-release expired stall holds and auto-complete expired published exhibitions
@@ -22,7 +22,7 @@ export class ExhibitionsService {
     }
 
     const validExhibitionStatuses = ['DRAFT', 'PUBLISHED', 'ONGOING', 'COMPLETED', 'CANCELLED', 'ARCHIVED'];
-    const where: any = { isDeleted: false };
+    const where: any = {};
     if (status && status.toUpperCase() !== 'ALL') {
       const upper = status.toUpperCase();
       if (validExhibitionStatuses.includes(upper)) {
@@ -47,7 +47,6 @@ export class ExhibitionsService {
             name: true,
             isPublished: true,
             stalls: {
-              where: { isDeleted: false } as any,
               select: {
                 id: true,
                 stallNumber: true,
@@ -150,13 +149,11 @@ export class ExhibitionsService {
     const exhibition: any = await prisma.exhibition.findFirst({
       where: {
         OR: [{ id: identifier }, { slug: identifier }],
-        isDeleted: false,
       } as any,
       include: {
         floorPlans: {
           include: {
             stalls: {
-              where: { isDeleted: false } as any,
               orderBy: { stallNumber: 'asc' },
             },
           },
@@ -706,7 +703,7 @@ export class ExhibitionsService {
           }
         }
 
-        const totalStallCount = await prisma.stall.count({ where: { floorPlanId: fp.id, isDeleted: false } });
+        const totalStallCount = await prisma.stall.count({ where: { floorPlanId: fp.id} });
         cleanUpdateData.totalStalls = totalStallCount;
       }
     }
@@ -731,95 +728,35 @@ export class ExhibitionsService {
   }
 
   static async deleteExhibition(identifier: string, force = false) {
+   
     const exhibition = await prisma.exhibition.findFirst({
-      where: {
-        OR: [{ id: identifier }, { slug: identifier }],
-      },
-      include: {
-        bookings: {
-          select: {
-            id: true,
-            status: true,
-            paymentStatus: true,
-          },
-        },
-      },
-    });
+    where: {
+      OR: [{ id: identifier }, { slug: identifier }],
+    },
+  });
 
-    if (!exhibition) {
-      throw ApiError.notFound('Exhibition not found.');
-    }
-
-    const id = exhibition.id;
-
-    // Active bookings are confirmed or partially/fully paid bookings
-    const activeBookings = exhibition.bookings.filter(
-      (b) => b.status === 'CONFIRMED' || (b.status === 'PENDING_PAYMENT' && b.paymentStatus !== 'UNPAID')
+  if (!exhibition) {
+    throw ApiError.notFound('Exhibition not found');
+  }
+  if (exhibition.status !== 'DRAFT') {
+    throw ApiError.badRequest(
+      `Cannot delete exhibition with status ${exhibition.status}. Please set the exhibition to DRAFT first.`
     );
+  }
 
-    if (activeBookings.length > 0 && !force) {
-      throw ApiError.badRequest(
-        `Cannot delete exhibition because it has ${activeBookings.length} active booking(s). Please change the event status to CANCELLED or use Force Delete to permanently remove the event with all its records.`
-      );
-    }
 
-    await prisma.$transaction(async (tx) => {
-      const now = new Date();
-      // 1. Soft-delete all bookings associated with this exhibition and mark CANCELLED
-      await tx.booking.updateMany({
-        where: { exhibitionId: id },
-        data: {
-          isDeleted: true,
-          deletedAt: now,
-          status: 'CANCELLED',
-        } as any,
-      });
+  await prisma.$transaction(async (tx) => {
+  // 1. Delete all bookings first (cascades to BookingStall, Payment, Invoice, Receipt, PaymentReminder)
+  await tx.booking.deleteMany({
+    where: { exhibitionId: exhibition.id },
+  });
 
-      // 2. Soft-delete floor plans and stalls
-      const floorPlans = await tx.floorPlan.findMany({
-        where: { exhibitionId: id },
-        select: { id: true },
-      });
-      const fpIds = floorPlans.map((fp) => fp.id);
-      if (fpIds.length > 0) {
-        await tx.stall.updateMany({
-          where: { floorPlanId: { in: fpIds } },
-          data: { isDeleted: true, deletedAt: now } as any,
-        });
-        await tx.floorPlan.updateMany({
-          where: { id: { in: fpIds } },
-          data: { isDeleted: true, deletedAt: now } as any,
-        });
-      }
+  // 2. Delete the exhibition (cascades to FloorPlan and Stall)
+  await tx.exhibition.delete({
+    where: { id: exhibition.id },
+  });
+});
 
-      // 3. Soft-delete payments and invoices associated with these bookings
-      const bookings = await tx.booking.findMany({
-        where: { exhibitionId: id },
-        select: { id: true },
-      });
-      const bookingIds = bookings.map((b) => b.id);
-      if (bookingIds.length > 0) {
-        await tx.payment.updateMany({
-          where: { bookingId: { in: bookingIds } },
-          data: { isDeleted: true, deletedAt: now } as any,
-        });
-        await tx.invoice.updateMany({
-          where: { bookingId: { in: bookingIds } },
-          data: { isDeleted: true, deletedAt: now } as any,
-        });
-      }
-
-      // 4. Soft-delete the exhibition and mark status as CANCELLED
-      await tx.exhibition.update({
-        where: { id },
-        data: {
-          isDeleted: true,
-          deletedAt: now,
-          status: 'CANCELLED',
-        } as any,
-      });
-    });
-
-    return { id, message: `Exhibition "${exhibition.title}" deleted successfully.` };
+return { message: 'Exhibition and all related data permanently deleted.' };
   }
 }

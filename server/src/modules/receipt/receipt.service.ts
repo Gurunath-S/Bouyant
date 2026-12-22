@@ -281,7 +281,6 @@ export class ReceiptService {
 
         const bookingFilter: any = {
             companyId,
-            isDeleted: false,
         };
 
         if (isClient) {

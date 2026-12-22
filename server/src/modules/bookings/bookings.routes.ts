@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { BookingsController } from './bookings.controller.js';
-import { authenticateToken, optionalAuth } from '../../middlewares/auth.js';
+import { authenticateToken, optionalAuth,requireSuperAdmin } from '../../middlewares/auth.js';
 import { requirePermission } from '../../middlewares/permission.js';
 import { validateRequest } from '../../middlewares/validate.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -26,7 +26,7 @@ router.get('/:id/contract-form/pdf', requirePermission(Permissions.BOOKING_MANAG
 router.post('/:id/contract-form/send', requirePermission(Permissions.BOOKING_MANAGE), asyncHandler(BookingsController.sendContractToClient));
 router.get('/:id', asyncHandler(BookingsController.getById));
 router.get('/', requirePermission(Permissions.BOOKING_MANAGE), asyncHandler(BookingsController.listAll));
-router.delete('/:id', requirePermission(Permissions.BOOKING_DELETE), asyncHandler(BookingsController.delete));
+router.delete('/:id',requireSuperAdmin,requirePermission(Permissions.BOOKING_DELETE), asyncHandler(BookingsController.delete));
 
 export const bookingRoutes = router;
 

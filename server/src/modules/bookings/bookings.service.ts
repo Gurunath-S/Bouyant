@@ -2307,7 +2307,7 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
 
     if (typeof userOrCompanyId === 'string') {
       return await prisma.booking.findMany({
-        where: { companyId: userOrCompanyId, isDeleted: false } as any,
+        where: { companyId: userOrCompanyId,} as any,
         orderBy: { createdAt: 'desc' },
         include: {
           stalls: { include: { stall: true } },
@@ -2332,7 +2332,6 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
       return await prisma.booking.findMany({
         where: {
           companyId: user.companyId,
-          isDeleted: false,
           OR: [
             { userId: user.userId },
             ...(userEmail
@@ -2362,7 +2361,6 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
     // For ADMIN / STAFF / SUPERADMIN or other roles
     const whereClause: any = {
       ...(user.companyId ? { companyId: user.companyId } : { userId: user.userId }),
-      isDeleted: false,
     };
 
     return await prisma.booking.findMany({
@@ -2407,7 +2405,7 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
       },
     });
 
-    if (!booking || (booking as any).isDeleted) throw ApiError.notFound('Booking record not found.');
+    if (!booking) throw ApiError.notFound('Booking record not found.');
 
     if (userOrCompanyId) {
       if (typeof userOrCompanyId === 'string') {
@@ -2491,7 +2489,6 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
   static async getPublicBookingSummary(bookingIdOrRef: string) {
     const booking = await prisma.booking.findFirst({
       where: {
-        isDeleted: false,
         OR: [
           { id: bookingIdOrRef },
           { bookingReference: bookingIdOrRef },
@@ -2651,9 +2648,7 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
     }
 
     const { page, limit, skip } = normalizePagination(rawPage, rawLimit, 20, 100);
-    const andConditions: any[] = [
-      { isDeleted: false },
-    ];
+    const andConditions: any[] = [];
 
     if (status && status !== 'ALL') {
       andConditions.push({ status: status as any });
@@ -3167,105 +3162,44 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
    * Releases associated stalls and removes the booking record.
    */
   static async deleteBooking(bookingId: string) {
-    const booking = await prisma.booking.findUnique({
-      where: { id: bookingId },
-      include: {
-        stalls: { include: { stall: true } },
-        payments: true,
-        company: { select: { spcode: true } },
-      },
+   const booking = await prisma.booking.findUnique({
+      where: { id:bookingId },
+       include: { stalls: true },
     });
 
     if (!booking) {
-      throw ApiError.notFound('Booking not found.');
+      throw ApiError.notFound('Booking not found');
     }
 
-    const paidAmount = Number(booking.paidAmount || 0);
-    const hasSuccessfulPayment = booking.payments?.some((p) => p.status === PaymentStatus.SUCCESS);
 
-    // Safeguard: bookings with actual received payments cannot be deleted
-    if (
-      paidAmount > 0 ||
-      hasSuccessfulPayment ||
-      booking.paymentStatus === BookingPaymentStatus.PAID_FULL ||
-      booking.paymentStatus === BookingPaymentStatus.PARTIALLY_PAID
-    ) {
-      throw ApiError.badRequest(
-        `Cannot delete booking ${booking.bookingReference} because it has verified received payments (₹${paidAmount.toLocaleString('en-IN')}). Only unpaid, cancelled, or expired bookings can be deleted.`
-      );
-    }
+  await prisma.$transaction(async (tx) => {
+  const stallIds = booking.stalls.map((bs) => bs.stallId);
 
-    // Must be UNPAID, CANCELLED, EXPIRED, or INITIATED
-    const eligiblePaymentStatuses: BookingPaymentStatus[] = [BookingPaymentStatus.UNPAID];
-    const eligibleBookingStatuses: BookingStatus[] = [
-      BookingStatus.CANCELLED,
-      BookingStatus.EXPIRED,
-      BookingStatus.INITIATED,
-      BookingStatus.PENDING_PAYMENT,
-      BookingStatus.HELD,
-    ];
+  await tx.booking.delete({
+    where: { id: booking.id },
+  });
 
-    if (!eligiblePaymentStatuses.includes(booking.paymentStatus) && !eligibleBookingStatuses.includes(booking.status)) {
-      throw ApiError.badRequest(
-        `Cannot delete booking with status "${booking.status}" and payment status "${booking.paymentStatus}". Only unpaid or cancelled bookings can be deleted.`
-      );
-    }
-
-    const stallIds = booking.stalls.map((s) => s.stallId);
-
-    await prisma.$transaction(async (tx) => {
-      // 1. Release stalls back to AVAILABLE if not in another active booking
-      if (stallIds.length > 0) {
-        for (const stallId of stallIds) {
-          const otherActive = await tx.bookingStall.findFirst({
-            where: {
-              stallId,
-              bookingId: { not: bookingId },
-              booking: {
-                isDeleted: false,
-                status: { in: [BookingStatus.CONFIRMED, BookingStatus.PENDING_PAYMENT, BookingStatus.HELD] },
-              } as any,
-            },
-          });
-
-          if (!otherActive) {
-            await tx.stall.update({
-              where: { id: stallId },
-              data: {
-                status: StallStatus.AVAILABLE,
-                heldUntil: null,
-                heldByUserId: null,
-              },
-            });
-          }
-        }
-      }
-
-      // 2. Soft delete related payments, invoices, and the booking itself
-      const now = new Date();
-      await tx.payment.updateMany({
-        where: { bookingId },
-        data: { isDeleted: true, deletedAt: now } as any,
-      });
-      await tx.invoice.updateMany({
-        where: { bookingId },
-        data: { isDeleted: true, deletedAt: now } as any,
-      });
-      await tx.booking.update({
-        where: { id: bookingId },
-        data: {
-          isDeleted: true,
-          deletedAt: now,
-          status: BookingStatus.CANCELLED,
-        } as any,
-      });
+  for (const stallId of stallIds) {
+    const activeCount = await tx.bookingStall.count({
+      where: {
+        stallId,
+        booking: {
+          status: { notIn: [BookingStatus.CANCELLED, BookingStatus.EXPIRED] },
+        },
+      },
     });
+   
+    if (activeCount === 0) {
+      await tx.stall.update({
+        where: { id: stallId },
+        data: { status: StallStatus.AVAILABLE },
+      });
+    }
+  }
+});
 
-    return {
-      id: bookingId,
-      bookingReference: booking.bookingReference,
-      message: `Booking ${booking.bookingReference} deleted successfully.`,
-    };
+
+return { message: 'Booking permanently deleted and stalls released.' };
   }
 }
 

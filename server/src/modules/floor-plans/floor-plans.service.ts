@@ -4,11 +4,10 @@ import { ApiError } from '../../utils/apiError.js';
 export class FloorPlansService {
   static async getById(floorPlanId: string) {
     const floorPlan = await prisma.floorPlan.findFirst({
-      where: { id: floorPlanId, isDeleted: false } as any,
+      where: { id: floorPlanId} as any,
       include: {
         exhibition: true,
         stalls: {
-          where: { isDeleted: false } as any,
           orderBy: { stallNumber: 'asc' },
         },
       },
@@ -159,7 +158,7 @@ export class FloorPlansService {
         // 2. Synchronize stalls if provided
         if (Array.isArray(stalls)) {
           const existingStalls = await tx.stall.findMany({
-            where: { floorPlanId, isDeleted: false } as any,
+            where: { floorPlanId} as any,
             include: { bookingStalls: { include: { booking: true } } },
           });
 
@@ -202,7 +201,7 @@ export class FloorPlansService {
             if (!isRetained) {
               const hasActiveBooking =
                 existing.bookingStalls &&
-                existing.bookingStalls.some((bs: any) => bs.booking && !bs.booking.isDeleted && bs.booking.status !== 'CANCELLED');
+                existing.bookingStalls.some((bs: any) => bs.booking && bs.booking.status !== 'CANCELLED');
               const isBookedOrHeld =
                 hasActiveBooking ||
                 existing.status === 'BOOKED_CONFIRMED' ||
@@ -240,8 +239,6 @@ export class FloorPlansService {
             await tx.stall.update({
               where: { id: tomb.id },
               data: {
-                isDeleted: true,
-                deletedAt: new Date(),
                 stallNumber: tomb.tombstoneNumber,
               } as any,
             });
@@ -328,7 +325,7 @@ export class FloorPlansService {
 
           // Recount active remaining stalls and update totalStalls on Exhibition
           const activeStallsCount = await tx.stall.count({
-            where: { floorPlanId, isDeleted: false },
+            where: { floorPlanId,},
           });
 
           await tx.exhibition.update({
@@ -341,7 +338,6 @@ export class FloorPlansService {
           where: { id: floorPlanId },
           include: {
             stalls: {
-              where: { isDeleted: false },
               orderBy: { stallNumber: 'asc' },
             },
           },

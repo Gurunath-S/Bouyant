@@ -27,7 +27,6 @@ export class ReportsService {
     filters: ReportFilters = {}
   ): Promise<{ bookingWhere: Prisma.BookingWhereInput; userSpcode?: string | null }> {
     const bookingWhere: any = {
-      isDeleted: false,
     };
 
     // Exhibition scope
@@ -136,13 +135,12 @@ export class ReportsService {
         },
         orderBy: { createdAt: 'desc' },
       }),
-      prisma.exhibition.count({ where: { isDeleted: false } as any }),
-      prisma.exhibition.count({ where: { status: 'PUBLISHED', isDeleted: false } as any }),
+      prisma.exhibition.count({ where: {  } as any }),
+      prisma.exhibition.count({ where: { status: 'PUBLISHED',} as any }),
       prisma.user.count({ where: { role: UserRole.ADMIN, isActive: true, isDeleted: false } as any }),
       prisma.user.count({ where: { role: UserRole.STAFF, isActive: true, isDeleted: false } as any }),
       prisma.stall.findMany({
         where: {
-          isDeleted: false,
           ...(isEventScoped ? { floorPlan: { exhibitionId: filters.exhibitionId } } : {}),
         } as any,
         select: {

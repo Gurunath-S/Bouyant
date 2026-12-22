@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { ExhibitionsController } from './exhibitions.controller.js';
-import { authenticateToken } from '../../middlewares/auth.js';
+import { authenticateToken,requireSuperAdmin} from '../../middlewares/auth.js';
 import { requirePermission } from '../../middlewares/permission.js';
 import { validateRequest } from '../../middlewares/validate.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -33,6 +33,7 @@ router.put(
 router.delete(
   '/:id',
   authenticateToken,
+  requireSuperAdmin,
   requirePermission(Permissions.EVENT_DELETE),
   asyncHandler(ExhibitionsController.delete)
 );

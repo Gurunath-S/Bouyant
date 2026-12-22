@@ -469,7 +469,6 @@ export class PaymentsService {
             stallId: { in: stallIds },
             bookingId: { not: booking.id },
             booking: {
-              isDeleted: false,
               status: 'CONFIRMED',
             } as any,
           },
@@ -922,7 +921,7 @@ export class PaymentsService {
       where: {
         stallId: { in: stallIds },
         bookingId: { not: booking.id },
-        booking: { status: 'CONFIRMED', isDeleted: false } as any,
+        booking: { status: 'CONFIRMED',} as any,
       },
       include: { stall: true },
     });
@@ -1111,9 +1110,7 @@ export class PaymentsService {
     }
 
     const { page, limit: take, skip } = normalizePagination(rawPage, rawLimit, 10, 100);
-    const andConditions: any[] = [
-      { isDeleted: false },
-    ];
+    const andConditions: any[] = [];
     // 👇 ADD THIS: Scope payments strictly for Staff
     // 👇 Scope payments strictly for Staff: only their own bookings
     if (options && typeof options === 'object' && options.staffUserId) {
@@ -1339,7 +1336,7 @@ export class PaymentsService {
       },
     });
 
-    if (!payment || (payment as any).isDeleted) {
+    if (!payment) {
       throw ApiError.notFound('Payment record not found.');
     }
 
@@ -1372,13 +1369,9 @@ export class PaymentsService {
         });
       }
 
-      // 2. Soft-delete payment record
-      await tx.payment.update({
+      // 2. delete payment record
+      await tx.payment.delete({
         where: { id: paymentId },
-        data: {
-          isDeleted: true,
-          deletedAt: new Date(),
-        } as any,
       });
     });
 
