@@ -931,23 +931,47 @@ export class ContractPdfService {
               ],
               ...stallDataRows,
               [
-                {
-                  text: data.pricing.discountAmount > 0
-                    ? `Discount Applied: -Rs. ${data.pricing.discountAmount.toLocaleString('en-IN')}`
-                    : '',
-                  colSpan: 5,
-                  fontSize: 7.5,
-                  color: '#047857',
-                },
+                { text: '', colSpan: 5, border: [false, true, true, false] },
                 {}, {}, {}, {},
-                { text: '18% (GST)', colSpan: 2, alignment: 'right', fontSize: 8, border: [true, true, true, true] },
+                { text: 'Total Booking Amount', colSpan: 2, alignment: 'right', fontSize: 8, border: [true, true, true, true] },
+                {},
+                { text: data.pricing.baseTotal.toLocaleString('en-IN'), alignment: 'right', fontSize: 8, bold: true },
+              ],
+              ...(data.pricing.discountAmount > 0
+                ? [
+                    [
+                      { text: '', colSpan: 5, border: [false, false, true, false] },
+                      {}, {}, {}, {},
+                      { text: 'Discount Applied', colSpan: 2, alignment: 'right', fontSize: 8, color: '#047857', border: [true, true, true, true] },
+                      {},
+                      { text: `-${data.pricing.discountAmount.toLocaleString('en-IN')}`, alignment: 'right', fontSize: 8, bold: true, color: '#047857' },
+                    ],
+                    [
+                      { text: '', colSpan: 5, border: [false, false, true, false] },
+                      {}, {}, {}, {},
+                      { text: 'After Discount Total Amount', colSpan: 2, alignment: 'right', fontSize: 8, border: [true, true, true, true] },
+                      {},
+                      { text: Math.max(0, data.pricing.baseTotal - data.pricing.discountAmount).toLocaleString('en-IN'), alignment: 'right', fontSize: 8, bold: true },
+                    ],
+                  ]
+                : []),
+              [
+                { text: '', colSpan: 5, border: [false, false, true, false] },
+                {}, {}, {}, {},
+                {
+                  text: data.pricing.discountAmount > 0 ? '18% GST Applied for After Discount Amount' : '18% (GST)',
+                  colSpan: 2,
+                  alignment: 'right',
+                  fontSize: 8,
+                  border: [true, true, true, true],
+                },
                 {},
                 { text: data.pricing.gstAmount.toLocaleString('en-IN'), alignment: 'right', fontSize: 8, bold: true },
               ],
               [
                 { text: '', colSpan: 5, border: [false, false, true, false] },
                 {}, {}, {}, {},
-                { text: 'GRAND TOTAL INR', colSpan: 2, alignment: 'right', bold: true, fontSize: 8, border: [false, false, true, false] },
+                { text: 'GRAND TOTAL INR', colSpan: 2, alignment: 'right', bold: true, fontSize: 8, border: [true, true, true, true] },
                 {},
                 { text: data.pricing.grandTotal.toLocaleString('en-IN'), alignment: 'right', bold: true, fontSize: 8.5 },
               ],

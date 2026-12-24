@@ -1371,36 +1371,8 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
       new Prisma.Decimal(0)
     );
 
-    const taxRate = new Prisma.Decimal('0.18');
-    const bookingTaxAmount = new Prisma.Decimal(
-      Math.round(basePrice.mul(taxRate).toNumber())
-    );
-    const fullBookingTotal = basePrice.add(bookingTaxAmount);
-
-    // --------------------------------------------------
-    // 2. Determine payable amount before discount (Full = 59,000 | Partial = % of 59,000)
-    // --------------------------------------------------
-    const isPartial = input.paymentType === 'PARTIAL';
-    let paymentBaseAmount = fullBookingTotal;
-
-        if (isPartial) {
-      if (input.customAdvanceAmount === undefined) {
-        throw ApiError.badRequest(
-          'Advance amount is required for partial payment.'
-        );
-      }
-
-      const customAmt = new Prisma.Decimal(Math.round(input.customAdvanceAmount));
-      if (customAmt.lt(1) || customAmt.gte(fullBookingTotal)) {
-        throw ApiError.badRequest(
-          `Advance amount must be between ₹1 and ₹${fullBookingTotal.sub(1).toFixed(0)}.`
-        );
-      }
-      paymentBaseAmount = customAmt;
-    }
-
-    // --------------------------------------------------
-    // 3. Check discount permission and calculate on payable amount (post-GST)
+        // --------------------------------------------------
+    // 1. Check discount permission and calculate on basePrice (pre-GST)
     // --------------------------------------------------
     const canApplyDiscount = [
       'ADMIN',
@@ -1417,9 +1389,7 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
         );
       }
 
-      const rawDiscount = new Prisma.Decimal(
-        input.discountAmount
-      );
+      const rawDiscount = new Prisma.Decimal(input.discountAmount);
 
       if (rawDiscount.lt(0)) {
         throw ApiError.badRequest(
@@ -1433,28 +1403,60 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
             'Discount percentage cannot exceed 100%.'
           );
         }
-        const rawDiscountVal = paymentBaseAmount
+        const rawDiscountVal = basePrice
           .mul(rawDiscount)
           .div(100)
           .toNumber();
         discountAmount = new Prisma.Decimal(Math.round(rawDiscountVal));
       } else {
-        if (rawDiscount.gte(paymentBaseAmount)) {
+        if (rawDiscount.gte(basePrice)) {
           throw ApiError.badRequest(
-            'Discount cannot be greater than or equal to the payable amount.'
+            'Discount cannot be greater than or equal to the base price.'
           );
         }
         discountAmount = rawDiscount;
       }
     }
 
+    const discountedBase = Prisma.Decimal.max(
+      new Prisma.Decimal(0),
+      basePrice.sub(discountAmount)
+    );
+
+    const taxRate = new Prisma.Decimal('0.18');
+    const bookingTaxAmount = new Prisma.Decimal(
+      Math.round(discountedBase.mul(taxRate).toNumber())
+    );
+    const fullBookingTotal = discountedBase.add(bookingTaxAmount);
+
     // --------------------------------------------------
-    // 4. Final Payable Today & Remaining Balance
+    // 2. Determine payable amount (Full = fullBookingTotal | Partial = customAdvanceAmount)
     // --------------------------------------------------
-    const discountedAmount = paymentBaseAmount.sub(discountAmount);
+    const isPartial = input.paymentType === 'PARTIAL';
+    let paymentBaseAmount = fullBookingTotal;
+
+    if (isPartial) {
+      if (input.customAdvanceAmount === undefined) {
+        throw ApiError.badRequest(
+          'Advance amount is required for partial payment.'
+        );
+      }
+
+      const customAmt = new Prisma.Decimal(Math.round(input.customAdvanceAmount));
+      if (customAmt.lt(1) || customAmt.gte(fullBookingTotal)) {
+        throw ApiError.badRequest(
+          `Advance amount must be between ₹1 and ₹${fullBookingTotal.sub(1).toFixed(0)}.`
+        );
+      }
+      paymentBaseAmount = customAmt;
+    }
+
+    // --------------------------------------------------
+    // 3. Final Payable Today (discount already applied to basePrice)
+    // --------------------------------------------------
+    const discountedAmount = paymentBaseAmount;
     const taxAmount = new Prisma.Decimal(0);
     const payableAmount = discountedAmount;
-
     // --------------------------------------------------
     // 5. Full booking values & Remaining balance
     // --------------------------------------------------
@@ -3188,7 +3190,7 @@ if (tdsDecimal.lt(0) || tdsDecimal.gte(grandTotal)) {
         },
       },
     });
-   
+    console.log('active count neft level ',activeCount)
     if (activeCount === 0) {
       await tx.stall.update({
         where: { id: stallId },

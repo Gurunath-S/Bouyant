@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState,useEffect } from 'react';
 import { Company, Exhibition, Stall, User } from '../../../../types';
 import { Button } from '../../../../components/ui/Button';
 import { TermsAndConditionsModal } from '../TermsAndConditionsModal';
@@ -116,12 +116,26 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   // (i.e. booking opened from the admin dashboard). Never shown on the public booking wizard,
   // even if an admin/staff user is currently logged in.
   const isAdmin = showAdminControls;
-  // 1. Full booking GST & Total (50,000 + 9,000 = 59,000)
-  const fullTotalGst = Math.round(basePrice * 0.18);
+
+  // 1. Discount applied to basePrice BEFORE GST
+  const discountAmount = isAdmin
+    ? discountMode === 'PERCENT'
+      ? Math.round(basePrice * (Math.min(Math.max(discountValue, 0), 100) / 100))
+      : Math.min(Math.max(discountValue, 0), basePrice)
+    : 0;
+
+  const discountedBase = Math.max(0, basePrice - discountAmount);
+
+  // 2. Full booking GST & Total on discountedBase
+  const fullTotalGst = Math.round(discountedBase * 0.18);
   const fullCgst = Math.floor(fullTotalGst / 2);
   const fullSgst = fullTotalGst - fullCgst;
-  const fullBookingTotal = basePrice + fullTotalGst;
-
+  const fullBookingTotal = discountedBase + fullTotalGst;
+ 
+  useEffect(() => {
+  setCustomAdvanceInput(String(Math.round(fullBookingTotal / 2)));
+ }, [fullBookingTotal]);
+   
     const parsedCustomAdvance = Math.round(Number(customAdvanceInput || 0));
   const maxAdvanceAllowed = Math.max(0, fullBookingTotal - 1);
   const isAdvanceAmountValid =
@@ -135,13 +149,6 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
   const effectivePartialPercent =
     fullBookingTotal > 0 ? Math.round((billBaseAmount / fullBookingTotal) * 100) : 0;
 
-  // 3. Discount applied AFTER GST on today's payable amount
-  const discountAmount = isAdmin
-    ? discountMode === 'PERCENT'
-      ? Math.round(billBaseAmount * (Math.min(Math.max(discountValue, 0), 100) / 100))
-      : Math.min(Math.max(discountValue, 0), billBaseAmount)
-    : 0;
-
   const activeTdsAmount =
   isAdmin && paymentExecutionMethod === 'ONLINE_NEFT' && onlineNeftDetails.hasTds
     ? Math.max(0, Number(onlineNeftDetails.tdsAmount || 0))
@@ -149,8 +156,8 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
 
      const effectiveBillBase = billBaseAmount;
 
-  // 4. Final Payable Today (e.g. Full = 59,000 | 50% = 29,500, minus discount)
-  const discountedAmount = Math.max(0, effectiveBillBase - discountAmount);
+  // 4. Final Payable Today (discount already applied to basePrice before GST)
+  const discountedAmount = effectiveBillBase;
   const payableToday = discountedAmount;
 
   // 5. Remaining Balance Due (e.g. 59,000 - 29,500 = 29,500)
@@ -434,7 +441,6 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                     <span className="font-mono font-extrabold text-[#09539b] dark:text-blue-400 text-sm block">
                       ₹{Number(stall.price).toLocaleString('en-IN')}
                     </span>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">+18% GST Applicable</span>
                   </div>
                 </div>
               ))}
@@ -473,7 +479,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                     <span className="font-mono text-[#09539b] dark:text-blue-400 font-extrabold text-sm block">
                       ₹{basePrice.toLocaleString('en-IN')}
                     </span>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">+18% GST Applicable</span>
+                   
                   </div>
                 </div>
               </div>
@@ -495,12 +501,11 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Pay advance today to lock booth; balance due 15 days before event.</p>
                 <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex justify-between items-baseline text-xs">
-                  <span className="font-bold text-[#012970] dark:text-slate-200">Advance Base ({effectivePartialPercent}%):</span>
+                  <span className="font-bold text-[#012970] dark:text-slate-200">Advance Base 50 %:</span>
                   <div className="text-right">
-                    <span className="font-mono text-[#09539b] dark:text-blue-400 font-extrabold text-sm block">
-                      ₹{billBaseAmount.toLocaleString('en-IN')}
-                    </span>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">+18% GST Applicable</span>
+                  <span className="font-mono text-[#09539b] dark:text-blue-400 font-extrabold text-sm block">
+                     ₹{Math.round(basePrice / 2).toLocaleString('en-IN')}
+                  </span>   
                   </div>
                 </div>
               </div>
@@ -787,34 +792,7 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                 </span>
               </div>
 
-              {/* 2. Full Booking CGST (9%), SGST (9%), Total GST (18%) & Total Booking Amount */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
-                <div className="flex justify-between items-baseline gap-3">
-                  <span>CGST (9%):</span>
-                  <span className="font-mono tabular-nums text-slate-900 dark:text-white font-medium whitespace-nowrap">
-                    ₹{fullCgst.toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="flex justify-between items-baseline gap-3">
-                  <span>SGST (9%):</span>
-                  <span className="font-mono tabular-nums text-slate-900 dark:text-white font-medium whitespace-nowrap">
-                    ₹{fullSgst.toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="flex justify-between items-baseline gap-3 font-semibold text-slate-800 dark:text-slate-200 pt-0.5 border-t border-slate-100 dark:border-slate-800">
-                  <span>Total GST (18%):</span>
-                  <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                    ₹{fullTotalGst.toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="flex justify-between items-baseline gap-3 font-bold text-[#012970] dark:text-blue-300 pt-1 border-t border-slate-200 dark:border-slate-700">
-                  <span>Total Booking Amount:</span>
-                  <span className="font-mono tabular-nums whitespace-nowrap">
-                    ₹{fullBookingTotal.toLocaleString('en-IN')}
-                  </span>
-                </div>
-              </div>
-              {/* 3. Discount Option */}
+              {/* 2. Discount Option */}
               {isAdmin && (
                 <div className="space-y-1.5 py-1.5 border-t border-slate-200 dark:border-slate-700">
                   <div className="flex items-center justify-between">
@@ -874,25 +852,44 @@ export const Step3TaxAuditBill: React.FC<Step3TaxAuditBillProps> = ({
                           −₹{discountAmount.toLocaleString('en-IN')}
                         </span>
                       </div>
-
-                      {/* Reduced Final Amount */}
-                      <div className="flex justify-between items-center gap-3 px-2.5 py-2 lg:py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">
-                        <div className="flex flex-col">
-                          <span className="text-xs md:text-sm lg:text-[11px] xl:text-xs font-bold text-slate-800 dark:text-slate-100 tracking-wide">
-                            Reduced Final Amount
-                          </span>
-                          <span className="text-[10px] md:text-xs lg:text-[9px] xl:text-[10px] text-slate-500 dark:text-slate-400">
-                            (Taxable Base)
-                          </span>
-                        </div>
-                        <span className="text-sm md:text-base lg:text-xs xl:text-sm font-mono tabular-nums font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                          ₹{discountedAmount.toLocaleString('en-IN')}
-                        </span>
-                      </div>
                     </div>
                   )}
                 </div>
               )}
+
+              <div className="flex justify-between items-baseline gap-3 text-slate-700 dark:text-slate-300 font-semibold">
+                <span>Actual Stall Price:</span>
+                <span className="font-mono tabular-nums">₹{discountedBase.toLocaleString('en-IN')}</span>
+              </div>
+
+              {/* 3. Full Booking CGST (9%), SGST (9%), Total GST (18%) & Total Booking Amount */}
+              <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                <div className="flex justify-between items-baseline gap-3">
+                  <span>CGST (9%):</span>
+                  <span className="font-mono tabular-nums text-slate-900 dark:text-white font-medium whitespace-nowrap">
+                    ₹{fullCgst.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline gap-3">
+                  <span>SGST (9%):</span>
+                  <span className="font-mono tabular-nums text-slate-900 dark:text-white font-medium whitespace-nowrap">
+                    ₹{fullSgst.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline gap-3 font-semibold text-slate-800 dark:text-slate-200 pt-0.5 border-t border-slate-100 dark:border-slate-800">
+                  <span>Total GST (18%):</span>
+                  <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                    ₹{fullTotalGst.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline gap-3 font-bold text-[#012970] dark:text-blue-300 pt-1 border-t border-slate-200 dark:border-slate-700">
+                  <span>Total Booking Amount:</span>
+                  <span className="font-mono tabular-nums whitespace-nowrap">
+                    ₹{fullBookingTotal.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+              
               {/* 6. Total Amount Payable Today */}
               <div className="flex justify-between items-baseline gap-3 border-t border-slate-200 dark:border-white/10 pt-2 font-bold text-slate-800 dark:text-slate-100">
                 <span className="text-base md:text-lg lg:text-sm xl:text-base">
