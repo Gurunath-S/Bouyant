@@ -267,22 +267,49 @@ export const ContractFormDocument: React.FC<ContractFormDocumentProps> = ({
                 </tr>
               ))}
 
-              <tr>
-                <td colSpan={5} className="border border-slate-800 px-2 py-1.5 text-[10px] text-emerald-700 font-semibold">
-                  {data.pricing.discountAmount > 0
-                    ? `Discount Applied: -₹${data.pricing.discountAmount.toLocaleString('en-IN')}`
-                    : ''}
+                           <tr>
+                <td colSpan={5} className="border-t border-slate-800" />
+                <td colSpan={2} className="border border-slate-800 px-2 py-1.5 text-right font-medium">
+                  Total Booking Amount
                 </td>
-                <td colSpan={2} className="border border-slate-800 border-b-0 px-2 py-1.5 text-right font-medium">
-                  18% (GST)
+                <td className="border border-slate-800 px-2 py-1.5 text-right font-mono font-semibold">
+                  {data.pricing.baseTotal.toLocaleString('en-IN')}
+                </td>
+              </tr>
+              {data.pricing.discountAmount > 0 && (
+                <>
+                  <tr>
+                    <td colSpan={5} />
+                    <td colSpan={2} className="border border-slate-800 px-2 py-1.5 text-right font-medium text-emerald-700">
+                      Discount Applied
+                    </td>
+                    <td className="border border-slate-800 px-2 py-1.5 text-right font-mono font-semibold text-emerald-700">
+                      -{data.pricing.discountAmount.toLocaleString('en-IN')}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colSpan={5} />
+                    <td colSpan={2} className="border border-slate-800 px-2 py-1.5 text-right font-medium">
+                      After Discount Total Amount
+                    </td>
+                    <td className="border border-slate-800 px-2 py-1.5 text-right font-mono font-semibold">
+                      {Math.max(0, data.pricing.baseTotal - data.pricing.discountAmount).toLocaleString('en-IN')}
+                    </td>
+                  </tr>
+                </>
+              )}
+              <tr>
+                <td colSpan={5} />
+                <td colSpan={2} className="border border-slate-800 px-2 py-1.5 text-right font-medium">
+                  {data.pricing.discountAmount > 0 ? '18% GST Applied for After Discount Amount' : '18% (GST)'}
                 </td>
                 <td className="border border-slate-800 px-2 py-1.5 text-right font-mono font-semibold">
                   {data.pricing.gstAmount.toLocaleString('en-IN')}
                 </td>
               </tr>
               <tr>
-                <td colSpan={5} className="border-t border-slate-800" />
-                <td colSpan={2} className="px-2 py-1.5 text-right font-bold">
+                <td colSpan={5} />
+                <td colSpan={2} className="border border-slate-800 px-2 py-1.5 text-right font-bold">
                   GRAND TOTAL INR
                 </td>
                 <td className="border border-slate-800 px-2 py-1.5 text-right font-mono font-black">

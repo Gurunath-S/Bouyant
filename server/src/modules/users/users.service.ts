@@ -43,7 +43,7 @@ export class UsersService {
       search = searchParam || '';
     }
 
-    const where: any = { isDeleted: false };
+    const where: any = { };
 
     // Role filter
     if (role && role.toUpperCase() !== 'ALL') {
@@ -261,7 +261,7 @@ export class UsersService {
 
   static async getUserById(id: string) {
     const user = await prisma.user.findFirst({
-      where: { id, isDeleted: false } as any,
+      where: { id} as any,
       select: {
         id: true,
         name: true,
@@ -295,7 +295,6 @@ export class UsersService {
           },
         },
         createdExhibitions: {
-          where: { isDeleted: false } as any,
           select: {
             id: true,
             title: true,
@@ -414,7 +413,6 @@ export class UsersService {
 
     attributedBookings = await prisma.booking.findMany({
       where: {
-        isDeleted: false,
         OR: attributedOrConditions,
       } as any,
       take: 200,
@@ -529,7 +527,7 @@ export class UsersService {
     // If client has a company, fetch all bookings of their company
     if (resolvedCompanyId) {
       companyBookings = await prisma.booking.findMany({
-        where: { companyId: resolvedCompanyId, isDeleted: false } as any,
+        where: { companyId: resolvedCompanyId,} as any,
         take: 50,
         orderBy: { createdAt: 'desc' },
         select: {
