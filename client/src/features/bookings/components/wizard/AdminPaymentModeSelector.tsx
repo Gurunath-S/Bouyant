@@ -178,7 +178,7 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
           </p>
           <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1 text-[10px] font-bold text-purple-600 dark:text-purple-400">
             <AlertCircle className="w-3 h-3" />
-            SuperAdmin approval required
+            SuperAdmin or Admin approval required
           </div>
         </div>
                 {/* 4. ONLINE NEFT */}
@@ -219,7 +219,7 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
           </p>
           <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1 text-[10px] font-bold text-teal-600 dark:text-teal-400">
             <AlertCircle className="w-3 h-3" />
-            SuperAdmin approval required
+            SuperAdmin or Admin approval required
           </div>
         </div>
       </div>
@@ -300,8 +300,8 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
           <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold">SuperAdmin Approval Process:</span> This stall will be held
-              under <span className="font-semibold underline">Pending Cheque Approval</span>. Once SuperAdmin approves
+              <span className="font-bold">SuperAdmin OR Admin Approval Process:</span> This stall will be held
+              under <span className="font-semibold underline">Pending Cheque Approval</span>. Once SuperAdmin OR Admin approves
               the cheque clearance in the dashboard, the booking will be confirmed and the official tax invoice will be generated.
             </div>
           </div>
@@ -431,8 +431,8 @@ export const AdminPaymentModeSelector: React.FC<AdminPaymentModeSelectorProps> =
           <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold">SuperAdmin Approval Process:</span> This stall will be held
-              under <span className="font-semibold underline">Pending Online NEFT Approval</span>. Once SuperAdmin approves
+              <span className="font-bold">SuperAdmin OR Admin Approval Process:</span> This stall will be held
+              under <span className="font-semibold underline">Pending Online NEFT Approval</span>. Once SuperAdmin OR Admin approves
               the NEFT receipt in the dashboard, the booking will be confirmed and the official tax invoice will be generated.
             </div>
           </div>

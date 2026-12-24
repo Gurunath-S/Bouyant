@@ -351,9 +351,9 @@ export const PaymentSuccessPage: React.FC = () => {
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-medium max-w-xs mx-auto">
                   {isPendingOnlineNeft
-                    ? 'Your Online NEFT transfer details have been recorded. Stall reservation will be confirmed once verified by SuperAdmin.'
+                    ? 'Your Online NEFT transfer details have been recorded. Stall reservation will be confirmed once verified by SuperAdmin or Admin.'
                     : isPendingCheque
-                    ? 'Your cheque deposit details have been recorded. Stall reservation will be confirmed once cleared by SuperAdmin.'
+                    ? 'Your cheque deposit details have been recorded. Stall reservation will be confirmed once cleared by SuperAdmin or Admin.'
                     : 'Your booking has been confirmed successfully.'}
                 </p>
               </div>
