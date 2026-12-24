@@ -2551,6 +2551,7 @@ export const AdminExhibitionBuilderPage: React.FC = () => {
                     startDate: formatIsoWithTime(basicInfo.startDate, basicInfo.startTime, 10),
                     endDate: formatIsoWithTime(basicInfo.endDate, basicInfo.endTime, 18),
                     bannerUrl: cleanBanner,
+                    notificationEmails: basicInfo.notificationEmails || undefined,
                     images: cleanImagesList,
                     status: 'DRAFT',
                     totalStalls: savedStalls.length,
