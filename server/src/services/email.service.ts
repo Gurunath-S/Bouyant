@@ -390,9 +390,9 @@ export class EmailService {
       : isRejectedNeft
       ? `We regret to inform you that your Online NEFT payment of <strong>₹${this.formatINR(payload.paymentAmount)}</strong> towards booking <strong>${safeBookingReference}</strong> for <strong>${safeExhibitionTitle}</strong> could not be verified.<br/><br/><div style="padding:10px 14px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#b91c1c; font-size:13px;"><strong>Rejection Reason:</strong> ${escapeHtml(payload.rejectionReason || 'NEFT transfer not received or details mismatch')}<br/><br/><em>Please arrange an alternative payment method or contact exhibition support to secure your stall(s).</em></div>`
       : isPendingCheque
-      ? `Thank you for submitting your booking for <strong>${safeExhibitionTitle}</strong>. We have recorded your cheque deposit details. Your stall(s) have been reserved and will be officially confirmed upon clearance and verification by SuperAdmin.`
+      ? `Thank you for submitting your booking for <strong>${safeExhibitionTitle}</strong>. We have recorded your cheque deposit details. Your stall(s) have been reserved and will be officially confirmed upon clearance and verification by SuperAdmin or Admin.`
       : isPendingNeft
-      ? `Thank you for submitting your booking for <strong>${safeExhibitionTitle}</strong>. We have recorded your Online NEFT transfer details. Your stall(s) have been reserved and will be officially confirmed upon verification by SuperAdmin.`
+      ? `Thank you for submitting your booking for <strong>${safeExhibitionTitle}</strong>. We have recorded your Online NEFT transfer details. Your stall(s) have been reserved and will be officially confirmed upon verification by SuperAdmin or Admin.`
       : isBalancePayment
       ? (isPartialPayment
           ? `We have successfully received your installment/balance payment of <strong>₹${this.formatINR(payload.paymentAmount)}</strong> towards booking <strong>${safeBookingReference}</strong> for <strong>${safeExhibitionTitle}</strong>. Your updated payment summary and remaining balance are detailed below.`
