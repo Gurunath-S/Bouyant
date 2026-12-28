@@ -265,7 +265,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
 
   const currentUpcomingEvent = useMemo(() => {
     const now = new Date();
-    const published = exhibitions.filter(
+   const published = (exhibitions || []).filter(
       (e) => e.status === 'PUBLISHED' && new Date(e.endDate) >= now
     );
     if (published.length === 0) return null;
@@ -276,7 +276,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
 
   // Filtered Events
   const filteredExhibitions = useMemo(() => {
-    return exhibitions.filter((e) => {
+    return (exhibitions || []).filter((e) => {
       const matchesSearch =
         !eventSearch.trim() ||
         e.title.toLowerCase().includes(eventSearch.toLowerCase()) ||
@@ -303,7 +303,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
 
   // Filtered Admin Bookings
   const filteredAdminBookings = useMemo(() => {
-    return adminBookings.filter((b) => {
+    return (adminBookings || []).filter((b) => {
       const q = bookingSearch.toLowerCase().trim();
       
       const createdAtDate = new Date(b.createdAt);
@@ -367,7 +367,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
 
   // Statistics
   const totalExhibitions = exhibitions.length;
-  const publishedExhibitions = exhibitions.filter((e) => e.status === 'PUBLISHED').length;
+  const publishedExhibitions = (exhibitions || []).filter((e) => e.status === 'PUBLISHED').length;
   const totalAdminRegistrations = adminBookings.length;
   const totalAdminValue = adminBookings.reduce((sum, b) => sum + (Number(b.grandTotal) || 0), 0);
 
@@ -622,7 +622,7 @@ export const AdminEventRegistrationPage: React.FC = () => {
                   : 0;
 
                 // Also check if any non-cancelled bookings exist in adminBookings for this event
-                const evBookings = adminBookings.filter(
+                const evBookings = (adminBookings || []).filter(
                   (b) => b.exhibitionId === e.id && b.status !== 'CANCELLED' && b.status !== 'EXPIRED'
                 );
                 if (evBookings.length > 0) {
